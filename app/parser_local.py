@@ -11,6 +11,7 @@ Trocar entre os dois é uma variável no .env.
 import re
 import unicodedata
 from datetime import date, timedelta
+from typing import Optional
 
 # --------------------------------------------------------------------------
 # Normalização
@@ -83,6 +84,15 @@ PALAVRAS_GASTO: list[tuple[str, str]] = [
     ("shopping", "compras"), ("roupa", "compras"), ("tenis", "compras"),
     ("sapato", "compras"), ("camiseta", "compras"), ("calca", "compras"),
     ("presente", "compras"), ("celular", "compras"), ("notebook", "compras"),
+    # Eletrodomestico, movel e eletronico: o que a pessoa costuma parcelar.
+    ("geladeira", "compras"), ("fogao", "compras"), ("microondas", "compras"),
+    ("maquina de lavar", "compras"), ("lava loucas", "compras"),
+    ("ar condicionado", "compras"), ("ventilador", "compras"),
+    ("sofa", "compras"), ("cama", "compras"), ("colchao", "compras"),
+    ("mesa", "compras"), ("cadeira", "compras"), ("armario", "compras"),
+    ("guarda roupa", "compras"), ("tv", "compras"), ("televisao", "compras"),
+    ("monitor", "compras"), ("fone", "compras"), ("videogame", "compras"),
+    ("bicicleta", "compras"), ("perfume", "compras"), ("oculos", "compras"),
 
     # mercado
     ("supermercado", "mercado"), ("mercado", "mercado"), ("feira", "mercado"),
@@ -229,6 +239,47 @@ def detectar_data(texto: str, hoje: date) -> str:
 # Intenções
 # --------------------------------------------------------------------------
 
+# --------------------------------------------------------------------------
+# Parcelas e conta de origem
+# --------------------------------------------------------------------------
+
+# "12x", "12 x", "em 3 vezes", "parcelado em 10x"
+PADRAO_PARCELAS = re.compile(
+    r"(?:\bem\s+|\bparcelad[oa]\s+em\s+)?(\d{1,2})\s*(?:x\b|vezes\b)",
+    re.IGNORECASE,
+)
+
+
+def detectar_parcelas(texto: str) -> int:
+    """Quantas parcelas a frase pede. 1 quando não menciona parcelamento."""
+    m = PADRAO_PARCELAS.search(_sem_acento(texto))
+    if not m:
+        return 1
+    n = int(m.group(1))
+    # 1x é à vista; acima de 60x não é parcelamento, é erro de digitação.
+    return n if 2 <= n <= 60 else 1
+
+
+def detectar_conta(texto: str) -> Optional[str]:
+    """Dica de onde o dinheiro saiu: 'cartao', 'dinheiro' ou 'corrente'.
+
+    Devolve o TIPO de conta, não o id — quem resolve qual conta é o `brain`,
+    que tem o banco. Sem menção nenhuma devolve None, e o lançamento fica sem
+    conta (é o comportamento de quem ainda não cadastrou conta alguma).
+    """
+    t = _sem_acento(texto)
+
+    # Débito sai da conta, não do crédito. Checado primeiro porque
+    # "cartão de débito" contém as duas palavras.
+    if re.search(r"\bdebito\b", t) or re.search(r"\bpix\b", t):
+        return "corrente"
+    if re.search(r"\bcredito\b", t) or re.search(r"\bcartao\b", t):
+        return "cartao"
+    if re.search(r"\bdinheiro\b", t) or re.search(r"\bespecie\b", t):
+        return "dinheiro"
+    return None
+
+
 GATILHOS_APAGAR = [
     "apaga", "apagar", "deleta", "deletar", "remove", "remover",
     "cancela", "cancelar", "desfaz", "desfazer", "errei", "me enganei",
@@ -244,6 +295,15 @@ GATILHOS_AJUDA = [
 ]
 GATILHOS_SAUDACAO = [
     "oi", "ola", "opa", "eae", "e ai", "bom dia", "boa tarde", "boa noite", "hey",
+]
+GATILHOS_SALDO = [
+    "saldo", "saldos", "quanto tenho", "quanto eu tenho", "minhas contas",
+]
+GATILHOS_FATURA = [
+    "fatura", "faturas", "cartao", "credito", "quanto devo",
+]
+GATILHOS_ORCAMENTO = [
+    "orcamento", "orcamentos", "limite", "limites",
 ]
 GATILHOS_RECEITA = [
     "recebi", "ganhei", "entrou", "caiu", "vendi", "recebimento",
@@ -274,10 +334,15 @@ def detectar_periodo(texto: str) -> str:
 
 def _limpar_descricao(trecho: str) -> str:
     t = trecho.strip()
+    # "12x" e "3 vezes" saem ANTES dos valores: senão sobra um "x" solto na
+    # descrição — "geladeira 12x" viraria "geladeira x".
+    t = PADRAO_PARCELAS.sub(" ", t)
     t = PADRAO_VALOR.sub("", t)
     t = re.sub(
         r"\b(gastei|paguei|comprei|torrei|recebi|ganhei|de|no|na|em|com|"
-        r"reais|real|pila|conto|contos|mangos|hoje|ontem|anteontem|r\$)\b",
+        r"reais|real|pila|conto|contos|mangos|hoje|ontem|anteontem|r\$|"
+        r"cartao|cartão|credito|crédito|debito|débito|dinheiro|especie|"
+        r"espécie|pix|parcelado|parcelada|parcelas|vezes)\b",
         " ", t, flags=re.IGNORECASE,
     )
     t = re.sub(r"\s+", " ", t).strip(" .,-")
@@ -313,6 +378,17 @@ def interpretar(mensagem: str, hoje: date) -> list[tuple[str, dict]]:
     if _tem(texto, GATILHOS_AJUDA):
         return [("ajuda", {"motivo": "pedido_de_ajuda"})]
 
+    # Consultas de conta, cartão e orçamento. Só valem quando NÃO há valor na
+    # frase: senão "gastei 45 no cartão" viraria consulta de fatura em vez de
+    # registrar a compra.
+    if not valores:
+        if _tem(texto, GATILHOS_SALDO):
+            return [("ver_saldo", {})]
+        if _tem(texto, GATILHOS_ORCAMENTO):
+            return [("ver_orcamento", {})]
+        if _tem(texto, GATILHOS_FATURA):
+            return [("ver_faturas", {})]
+
     # Consulta: gatilho explícito, ou pergunta sem valor.
     if _tem(texto, GATILHOS_CONSULTA) or ("?" in texto and not valores):
         categoria = detectar_categoria(texto, PALAVRAS_GASTO, "todas")
@@ -342,6 +418,11 @@ def interpretar(mensagem: str, hoje: date) -> list[tuple[str, dict]]:
             "categoria": detectar_categoria(trecho, tabela, padrao),
             "descricao": _limpar_descricao(trecho),
             "data": detectar_data(texto, hoje),
+            # Parcelamento e conta valem para a frase inteira, não para o
+            # trecho: "geladeira 1200 em 12x no cartão" tem um trecho só, mas
+            # "mercado 50 e cinema 30 no cartão" manda os dois para o cartão.
+            "parcelas": detectar_parcelas(texto),
+            "conta": detectar_conta(texto),
         }))
 
     return chamadas or [("ajuda", {"motivo": "nao_entendi"})]

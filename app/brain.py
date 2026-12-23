@@ -7,7 +7,7 @@ o modelo nunca gera números.
 from datetime import date, timedelta
 from zoneinfo import ZoneInfo
 
-from . import db
+from . import db, lancamentos, orcamento
 from .ai import interpretar
 from .config import TIMEZONE
 from .fmt import barra, brl, data_extenso, reais_para_centavos
@@ -20,10 +20,17 @@ AJUDA = """Oi! Sou seu controle de gastos. É só falar naturalmente:
 · paguei 120 de luz ontem
 · recebi 3000 de salário
 
+*Cartão e parcelas*
+· comprei geladeira 1200 em 12x no cartão
+· tênis 300 no crédito
+· almoço 32 em dinheiro
+
 *Consultar*
 · quanto gastei esse mês?
 · quanto foi de transporte?
-· resumo da semana
+· qual meu saldo?
+· como está minha fatura?
+· como está meu orçamento?
 
 *Corrigir*
 · apaga o último
@@ -74,6 +81,52 @@ def resolver_periodo(periodo: str, hoje: date) -> tuple[str, str, str]:
 # Handlers por intenção
 # --------------------------------------------------------------------------
 
+def _resolver_conta(usuario_id: int, dica) -> int | None:
+    """Traduz a dica do interpretador ('cartao', 'dinheiro', 'Nubank') num id.
+
+    Com mais de um cartão cadastrado, pega o primeiro — resolver ambiguidade
+    exigiria perguntar de volta, e numa conversa isso custa mais do que
+    acertar quase sempre. Quem tem dois cartões escreve o nome.
+    """
+    if not dica or dica == "nenhuma":
+        return None
+
+    contas = db.listar_contas(usuario_id)
+    if not contas:
+        return None
+
+    for c in contas:                       # por tipo: "no cartão"
+        if c["tipo"] == dica:
+            return c["id"]
+
+    alvo = str(dica).strip().lower()       # por nome: "no Nubank"
+    for c in contas:
+        if alvo in c["nome"].lower():
+            return c["id"]
+
+    return None
+
+
+def _alerta_orcamento(usuario_id: int, categoria: str, hoje: date) -> str:
+    """Linha de aviso quando a categoria está perto do limite ou passou dele."""
+    inicio = hoje.replace(day=1).isoformat()
+    for s in orcamento.situacao(usuario_id, inicio, hoje.isoformat()):
+        if s["categoria"] != categoria:
+            continue
+        if s["estourou"]:
+            return (
+                f"\n⚠️ *Orçamento de {s['rotulo']} estourou*: "
+                f"{brl(s['gasto'])} de {brl(s['limite'])} "
+                f"({brl(-s['restante'])} acima)"
+            )
+        if s["alerta"]:
+            return (
+                f"\n⚠️ *Orçamento de {s['rotulo']}*: {brl(s['gasto'])} de "
+                f"{brl(s['limite'])} — restam {brl(s['restante'])}"
+            )
+    return ""
+
+
 def _registrar(usuario_id: int, tipo: str, args: dict, bruto: str, hoje: date) -> str:
     try:
         valor = float(args["valor"])
@@ -88,20 +141,60 @@ def _registrar(usuario_id: int, tipo: str, args: dict, bruto: str, hoje: date) -
     descricao = (args.get("descricao") or "").strip() or "sem descrição"
     ocorrido = args.get("data") or hoje.isoformat()
 
-    db.inserir_lancamento(
-        usuario_id, tipo, centavos, categoria, descricao, ocorrido, bruto
-    )
+    try:
+        data_lanc = date.fromisoformat(ocorrido)
+    except ValueError:
+        data_lanc = hoje
+
+    try:
+        parcelas = max(1, int(args.get("parcelas") or 1))
+    except (TypeError, ValueError):
+        parcelas = 1
+
+    conta_id = _resolver_conta(usuario_id, args.get("conta"))
+
+    try:
+        ids = lancamentos.registrar(
+            usuario_id, tipo, centavos, categoria, descricao, data_lanc,
+            conta_id=conta_id, parcelas=parcelas, mensagem_bruta=bruto,
+        )
+    except ValueError as e:
+        return f"Não consegui registrar: {e}"
 
     rotulo = db.ROTULOS.get(categoria, categoria.title())
     icone = "💸" if tipo == "gasto" else "💰"
+    quando = "hoje" if data_lanc == hoje else data_extenso(data_lanc)
 
-    try:
-        d = date.fromisoformat(ocorrido)
-        quando = "hoje" if d == hoje else data_extenso(d)
-    except ValueError:
-        quando = "hoje"
+    primeiro = db.obter_lancamento(ids[0], usuario_id)
+    onde = ""
+    if conta_id is not None:
+        conta = db.obter_conta(conta_id, usuario_id)
+        if conta is not None:
+            onde = f" · {conta['nome']}"
 
-    return f"{icone} {brl(centavos)} · {rotulo} — {descricao} ({quando})"
+    if parcelas > 1:
+        linha = (
+            f"{icone} {brl(centavos)} em {parcelas}x de "
+            f"{brl(primeiro['valor_centavos'])} · {rotulo} — {descricao}{onde}"
+        )
+        if primeiro["fatura_em"]:
+            vence = date.fromisoformat(primeiro["fatura_em"])
+            ultima = db.obter_lancamento(ids[-1], usuario_id)
+            fim = date.fromisoformat(ultima["fatura_em"])
+            linha += (
+                f"\n_Da fatura que vence {data_extenso(vence, hoje)} "
+                f"até {data_extenso(fim, hoje)}_"
+            )
+    else:
+        linha = f"{icone} {brl(centavos)} · {rotulo} — {descricao} ({quando}){onde}"
+        if primeiro["fatura_em"]:
+            vence = date.fromisoformat(primeiro["fatura_em"])
+            linha += f"\n_Entra na fatura que vence {data_extenso(vence, hoje)}_"
+
+    if tipo == "gasto":
+        linha += _alerta_orcamento(usuario_id, categoria, hoje)
+
+    return linha
 
 
 def _consultar(usuario_id: int, args: dict, hoje: date) -> str:
@@ -184,6 +277,102 @@ def _ajuda(args: dict) -> str:
     return AJUDA
 
 
+def _saldo(usuario_id: int) -> str:
+    contas = db.listar_contas(usuario_id)
+    if not contas:
+        return (
+            "Você ainda não cadastrou nenhuma conta.\n"
+            "No CLI: `/conta nova Nubank corrente 1000`"
+        )
+
+    partes = ["*Saldo das contas*", ""]
+    total_liquido = 0
+
+    for c in contas:
+        saldo = db.saldo_conta(c["id"], usuario_id)
+        if c["tipo"] == "cartao":
+            # Em cartão o saldo é negativo: é dívida, não dinheiro disponível.
+            divida = -saldo
+            if divida > 0:
+                partes.append(f"💳 {c['nome']} · devendo {brl(divida)}")
+            else:
+                partes.append(f"💳 {c['nome']} · sem dívida")
+        else:
+            icone = "💵" if c["tipo"] == "dinheiro" else "🏦"
+            partes.append(f"{icone} {c['nome']} · {brl(saldo)}")
+            total_liquido += saldo
+
+    partes.append("")
+    partes.append(f"_Disponível (fora o cartão): {brl(total_liquido)}_")
+    return "\n".join(partes)
+
+
+def _faturas(usuario_id: int, hoje: date | None = None) -> str:
+    hoje = hoje or hoje_local()
+    cartoes = [c for c in db.listar_contas(usuario_id) if c["tipo"] == "cartao"]
+    if not cartoes:
+        return (
+            "Você ainda não cadastrou nenhum cartão.\n"
+            "No CLI: `/conta nova Nubank cartao 0 10 17` "
+            "(fecha dia 10, vence dia 17)"
+        )
+
+    partes = ["*Faturas em aberto*", ""]
+    achou = False
+
+    for c in cartoes:
+        abertas = db.faturas_em_aberto(usuario_id, c["id"])
+        if not abertas:
+            partes.append(f"💳 {c['nome']} · nada em aberto")
+            continue
+        achou = True
+        partes.append(f"💳 *{c['nome']}*")
+        for f in abertas:
+            vence = date.fromisoformat(f["fatura_em"])
+            partes.append(
+                f"    vence {data_extenso(vence, hoje)}: {brl(f['total'])}"
+                f" · {f['qtd']} compra(s)"
+            )
+        partes.append("")
+
+    if achou:
+        partes.append("_Para quitar, no CLI: `/pagar <cartão> <vencimento>`_")
+    return "\n".join(partes).rstrip()
+
+
+def _orcamento(usuario_id: int, hoje: date) -> str:
+    inicio = hoje.replace(day=1).isoformat()
+    situacao = orcamento.situacao(usuario_id, inicio, hoje.isoformat())
+
+    if not situacao:
+        return (
+            "Você ainda não definiu nenhum *orçamento*.\n"
+            "No CLI: `/orcamento mercado 1000` — aí eu te aviso "
+            "quando chegar perto do limite."
+        )
+
+    partes = ["*Orçamento do mês*", ""]
+    for s in situacao:
+        if s["estourou"]:
+            marca = "🔴"
+        elif s["alerta"]:
+            marca = "🟡"
+        else:
+            marca = "🟢"
+        partes.append(
+            f"{marca} {barra(min(s['fracao'], 1.0))} {s['fracao'] * 100:.0f}%"
+        )
+        partes.append(
+            f"    {s['rotulo']} · {brl(s['gasto'])} de {brl(s['limite'])}"
+        )
+        if s["estourou"]:
+            partes.append(f"    estourou em {brl(-s['restante'])}")
+        else:
+            partes.append(f"    restam {brl(s['restante'])}")
+
+    return "\n".join(partes)
+
+
 # --------------------------------------------------------------------------
 # Ponto de entrada
 # --------------------------------------------------------------------------
@@ -191,6 +380,22 @@ def _ajuda(args: dict) -> str:
 def processar(usuario_id: int, mensagem: str, hoje: date | None = None) -> str:
     """Interpreta a mensagem, aplica os efeitos e devolve o texto de resposta."""
     hoje = hoje or hoje_local()
+
+    # Antes de responder qualquer coisa, põe em dia as contas fixas que já
+    # venceram. É idempotente, então roda a cada mensagem sem duplicar — e
+    # garante que o total do mês já inclui o aluguel mesmo que a pessoa nunca
+    # tenha aberto o app desde o dia 5.
+    lancamentos.materializar_recorrencias(usuario_id, hoje)
+
+    # Comando de configuração (`/conta`, `/pagar`, ...) nunca passa pelo
+    # interpretador: "/conta nova Nubank corrente 1000" viraria um gasto de
+    # R$ 1.000. Import local porque `comandos` também importa este módulo.
+    from . import comandos
+
+    resposta_comando = comandos.executar(usuario_id, mensagem, hoje)
+    if resposta_comando is not None:
+        return resposta_comando
+
     chamadas = interpretar(mensagem, hoje)
 
     respostas: list[str] = []
@@ -209,6 +414,12 @@ def processar(usuario_id: int, mensagem: str, hoje: date | None = None) -> str:
             respostas.append(_listar(usuario_id, args))
         elif nome == "apagar_ultimo":
             respostas.append(_apagar(usuario_id))
+        elif nome == "ver_saldo":
+            respostas.append(_saldo(usuario_id))
+        elif nome == "ver_faturas":
+            respostas.append(_faturas(usuario_id, hoje))
+        elif nome == "ver_orcamento":
+            respostas.append(_orcamento(usuario_id, hoje))
         else:
             respostas.append(_ajuda(args))
 

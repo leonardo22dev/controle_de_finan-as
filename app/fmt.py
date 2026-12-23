@@ -25,8 +25,17 @@ def reais_para_centavos(valor: float) -> int:
     return int(round(valor * 100))
 
 
-def data_extenso(d: date) -> str:
-    return f"{d.day} de {MESES[d.month - 1]}"
+def data_extenso(d: date, referencia: date | None = None) -> str:
+    """'17 de abril' — e '17 de janeiro de 2027' quando o ano difere.
+
+    Sem o ano, um parcelamento feito em dezembro mostra 'vence 17 de janeiro'
+    e a pessoa entende 'daqui a um mes deste ano'. O ano so aparece quando
+    muda, para nao poluir o caso comum.
+    """
+    texto = f"{d.day} de {MESES[d.month - 1]}"
+    if referencia is not None and d.year != referencia.year:
+        return f"{texto} de {d.year}"
+    return texto
 
 
 def barra(fracao: float, largura: int = 10) -> str:

@@ -3,6 +3,10 @@
 Controle de gastos por conversa. Você escreve _"gastei 45 no mercado"_ e ele
 entende, categoriza, guarda e responde com o acumulado do mês.
 
+Entende **contas, cartão de crédito com fatura, parcelas, contas fixas e
+orçamento**: _"comprei geladeira 2400 em 12x no cartão"_ vira doze parcelas, cada
+uma na fatura do seu mês.
+
 Roda em dois modos com a **mesma lógica**:
 
 - **CLI** (`python -m app.cli`) — funciona agora, só precisa da chave da Anthropic.
@@ -71,7 +75,10 @@ Rodam sem chave de API e sem internet:
 .\.venv\Scripts\python.exe -m tests.test_smoke     # banco, moeda, períodos, respostas
 .\.venv\Scripts\python.exe -m tests.test_parser    # interpretador local (regras)
 .\.venv\Scripts\python.exe -m tests.test_webhook   # webhook ponta a ponta
+.\.venv\Scripts\python.exe -m tests.test_financas  # contas, cartão, parcelas, fixas, orçamento
 ```
+
+São 369 checagens no total. Todas rodam offline.
 
 ---
 
@@ -97,6 +104,10 @@ inventar um saldo.
 | `app/ai.py` | Seletor de interpretador + ferramentas e chamada ao Claude |
 | `app/parser_local.py` | Interpretador por regras (custo zero) |
 | `app/brain.py` | Regras de negócio, períodos, textos de resposta |
+| `app/comandos.py` | Comandos de configuração (`/conta`, `/pagar`, `/orcamento`…) |
+| `app/regras.py` | Regras puras: fatura do cartão, parcelas, dia do mês |
+| `app/lancamentos.py` | Criação de lançamentos, transferência, contas fixas |
+| `app/orcamento.py` | Situação dos orçamentos por categoria |
 | `app/db.py` | Esquema e consultas SQLite |
 | `app/fmt.py` | Moeda em BRL, datas, mini-gráfico de barras |
 | `app/whatsapp.py` | Cloud API + validação de assinatura HMAC |
@@ -118,6 +129,72 @@ inventar um saldo.
   de ferramenta por lançamento.
 
 ---
+
+## Contas, cartão e parcelas
+
+### Configurar (comandos, não conversa)
+
+Criar conta errada atrapalha todo o histórico, então ajuste é explícito —
+começa com `/`. Digite `/ajuda` para a lista completa.
+
+```
+/conta nova Nubank corrente 2500          # conta com saldo inicial
+/conta nova Visa cartao 0 10 17           # cartão: fecha dia 10, vence dia 17
+/orcamento mercado 800                    # limite mensal da categoria
+/fixa nova aluguel 1500 moradia 5 Nubank  # conta fixa, todo dia 5
+```
+
+### Usar (conversa normal)
+
+```
+você › comprei geladeira 2400 em 12x no cartao
+  bot │ 💸 R$ 2.400,00 em 12x de R$ 200,00 · Compras — geladeira · Visa
+  bot │ _Da fatura que vence 17 de janeiro de 2027 até 17 de dezembro de 2027_
+
+você › qual meu saldo?
+  bot │ 💳 Visa · devendo R$ 2.400,00
+  bot │ 🏦 Nubank · R$ 2.500,00
+
+você › como esta minha fatura?
+  bot │ 💳 *Visa*
+  bot │     vence 17 de janeiro de 2027: R$ 200,00 · 1 compra(s)
+```
+
+Quitar: `/pagar Visa 2027-01-17 Nubank`.
+
+### As quatro regras que sustentam isso
+
+**1. A fatura é gravada no lançamento, não calculada na consulta.**
+Compra no dia `D`, cartão fecha em `F`: se `D >= F`, a compra já é da fatura
+seguinte. O vencimento é no mês do fechamento quando `V > F`, senão no mês
+seguinte (cartão que fecha dia 28 e vence dia 5). Gravar em vez de recalcular
+congela o histórico: mudar o dia de fechamento afeta só as compras futuras, não
+reescreve faturas antigas já pagas.
+
+**2. A parcela anda com a competência.** Cada parcela entra na fatura do seu mês
+*e* tem `ocorrido_em` um mês à frente da anterior. Sem isso, "gastos de março"
+somaria os R$ 2.400 inteiros e o relatório mentiria. O resto da divisão é
+espalhado um centavo por parcela a partir da primeira — R$ 1,00 em 7x vira
+15+15+14+14+14+14+14 e fecha exato.
+
+**3. Pagar a fatura é transferência, não despesa.** As compras já foram contadas
+nas suas categorias; se o pagamento virasse gasto, todo mês contaria em dobro.
+Por isso transferência tem `tipo = 'transferencia'` e fica fora de todo
+relatório de gasto — inclusive do orçamento.
+
+**4. Conta fixa guarda a competência, não a data.** `materializar_recorrencias`
+roda a cada mensagem e é idempotente: como cada recorrência anota até que mês
+(`AAAA-MM`) já foi lançada, rodar duas vezes no mesmo dia não acha nada
+pendente. É o que impede o aluguel de entrar em dobro.
+
+### Migração do banco existente
+
+O esquema antigo tinha `CHECK (tipo IN ('gasto','receita'))`, e o SQLite não
+sabe alterar um `CHECK` — sem reconstruir a tabela, toda transferência seria
+rejeitada num banco que já existia. O `init()` detecta o formato velho,
+reconstrói `lancamentos` copiando os dados, recria os índices e confere
+`foreign_key_check`. É idempotente e está coberto por teste com um banco antigo
+de verdade, incluindo a idempotência do webhook.
 
 ## App no celular (PWA) — `pwa/`
 
@@ -195,11 +272,22 @@ Cloudflare Pages, Netlify e Vercel funcionam igual, com o mesmo custo: zero.
 O menu (⋯) tem exportar/importar JSON, que é o backup manual e também o jeito
 de levar os dados para outro aparelho.
 
-### As regras são as mesmas do bot
+### As regras eram as mesmas do bot — e hoje divergem
 
-`pwa/parser.js` é um porte fiel de `app/parser_local.py` — mesmas categorias,
-mesmos gatilhos, mesmo tratamento de datas e valores. Mexeu num, mexa no outro
-e rode os dois conjuntos de teste.
+`pwa/parser.js` nasceu como porte fiel de `app/parser_local.py`. Desde o núcleo
+financeiro **os dois divergiram**: o lado Python passou a entender parcelas
+("em 12x"), conta de origem ("no cartão", "em dinheiro") e as consultas de
+saldo, fatura e orçamento. O `parser.js` não entende nada disso, e o PWA não tem
+onde guardar — não existe conta nem cartão no `localStorage`.
+
+Portar só o parser não resolveria: sem o modelo de contas do outro lado, o app
+entenderia "no cartão" e não teria o que fazer com a informação. Fechar essa
+diferença é o trabalho de dar um servidor ao PWA — o mesmo trabalho de login e
+conta de usuário. Até lá, as duas metades são produtos diferentes, e o README
+assume isso em vez de fingir paridade.
+
+Mexeu nas regras comuns (categorias, valores, datas)? Mexa nos dois e rode os
+dois conjuntos de teste.
 
 ---
 
@@ -268,8 +356,16 @@ Só alertas proativos fora da janela são cobrados.
 - **Áudio e imagem.** O `whatsapp.py` ignora mensagens que não são texto. Comprovante
   Pix por foto é um próximo passo natural — o Claude já lê imagem, então é
   basicamente baixar a mídia da Meta e mandar junto no `ai.py`.
-- **Orçamento por categoria** com alerta ao estourar.
 - **Exportar CSV / dashboard web.**
+- **O PWA não conhece nada disto.** Contas, cartão, parcelas, contas fixas e
+  orçamento existem só no núcleo Python. O app do celular continua com o modelo
+  antigo (gasto/receita em `localStorage`) e **não sincroniza** com o bot. Para
+  o PWA alcançar o núcleo é preciso dar a ele um servidor — que é o mesmo
+  trabalho de login e conta de usuário.
+- **Login, conta de usuário e cobrança.** O núcleo já isola tudo por
+  `usuario_id` e toda consulta é feita no escopo do dono, mas não há
+  autenticação: hoje o identificador é o número de telefone, sem prova. É o
+  próximo passo obrigatório antes de vender.
 
 ## LGPD
 

@@ -29,6 +29,9 @@ def main() -> None:
     print("=" * 60)
     print(AJUDA)
     print()
+    print('Para configurar contas, cartao, orcamento e contas fixas:')
+    print('  /ajuda   -> lista os comandos de configuracao')
+    print()
     print("(digite 'sair' para encerrar)")
     print("-" * 60)
 

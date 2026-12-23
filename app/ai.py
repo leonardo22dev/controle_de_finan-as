@@ -61,8 +61,29 @@ FERRAMENTAS = [
                         "informada. Sem menção de data, use hoje."
                     ),
                 },
+                "parcelas": {
+                    "type": "integer",
+                    "description": (
+                        "Em quantas vezes foi parcelado. Use 1 para compra à "
+                        "vista. 'em 12x', 'parcelei em 3 vezes' -> o número "
+                        "de parcelas."
+                    ),
+                },
+                "conta": {
+                    "type": "string",
+                    "enum": ["cartao", "corrente", "dinheiro", "nenhuma"],
+                    "description": (
+                        "De onde o dinheiro saiu, quando a pessoa diz. "
+                        "'no cartão'/'no crédito' -> cartao; "
+                        "'no débito'/'no pix' -> corrente; "
+                        "'em dinheiro'/'em espécie' -> dinheiro. "
+                        "Use 'nenhuma' quando a mensagem não menciona."
+                    ),
+                },
             },
-            "required": ["valor", "categoria", "descricao", "data"],
+            "required": [
+                "valor", "categoria", "descricao", "data", "parcelas", "conta",
+            ],
             "additionalProperties": False,
         },
     },
@@ -81,8 +102,16 @@ FERRAMENTAS = [
                 "categoria": {"type": "string", "enum": CATEGORIAS_RECEITA},
                 "descricao": {"type": "string", "description": "Descrição curta."},
                 "data": {"type": "string", "description": "Data em YYYY-MM-DD."},
+                "conta": {
+                    "type": "string",
+                    "enum": ["cartao", "corrente", "dinheiro", "nenhuma"],
+                    "description": (
+                        "Em que conta o dinheiro entrou, quando a pessoa diz. "
+                        "Use 'nenhuma' quando não menciona."
+                    ),
+                },
             },
-            "required": ["valor", "categoria", "descricao", "data"],
+            "required": ["valor", "categoria", "descricao", "data", "conta"],
             "additionalProperties": False,
         },
     },
@@ -150,6 +179,51 @@ FERRAMENTAS = [
         },
     },
     {
+        "name": "ver_saldo",
+        "description": (
+            "Mostra o saldo de cada conta cadastrada e quanto há disponível. "
+            "Use para 'qual meu saldo?', 'quanto tenho?', 'minhas contas'."
+        ),
+        "strict": True,
+        "input_schema": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "ver_faturas",
+        "description": (
+            "Mostra as faturas de cartão em aberto, com vencimento e total. "
+            "Use para 'como está minha fatura?', 'quanto devo no cartão?', "
+            "'minhas faturas'. NÃO use quando a mensagem registra uma compra "
+            "no cartão — aí é registrar_gasto com conta='cartao'."
+        ),
+        "strict": True,
+        "input_schema": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "ver_orcamento",
+        "description": (
+            "Mostra como está o orçamento de cada categoria no mês: quanto foi "
+            "gasto, quanto resta e o que estourou. Use para 'como está meu "
+            "orçamento?', 'meus limites', 'estourei algum orçamento?'."
+        ),
+        "strict": True,
+        "input_schema": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "ajuda",
         "description": (
             "Use quando a mensagem não é nenhuma das opções acima: saudações, "
@@ -188,7 +262,14 @@ chame a ferramenta uma vez para cada lançamento.
 - Se houver um valor mas nenhuma pista de categoria, use 'outros' — não peça \
 esclarecimento por causa disso.
 - Só use a ferramenta 'ajuda' quando realmente não houver um lançamento ou \
-consulta possível (por exemplo, quando não há valor algum)."""
+consulta possível (por exemplo, quando não há valor algum).
+- Parcelamento: "em 12x", "parcelei em 3 vezes", "dividi em 10" indicam \
+parcelas. O valor informado costuma ser o TOTAL da compra — exceto quando a \
+pessoa diz "12x de 100", em que o total é 1200.
+- Conta: só preencha quando a mensagem disser de onde o dinheiro saiu. Na \
+dúvida, use 'nenhuma'.
+- "gastei 200 no cartão" é registrar_gasto com conta='cartao', não \
+ver_faturas. Só use ver_faturas quando não houver valor na mensagem."""
 
 
 _cliente: anthropic.Anthropic | None = None
