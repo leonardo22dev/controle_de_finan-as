@@ -31,6 +31,8 @@
 </header>
 
 <div id="menu" hidden role="menu">
+  <button id="nova-conta" role="menuitem">🏦 Contas e cartões</button>
+  <button id="orcamentos" role="menuitem">🎯 Orçamentos</button>
   <button id="exportar" role="menuitem">⬆ Exportar dados (JSON)</button>
   <button id="importar" role="menuitem">⬇ Importar dados</button>
   <button id="apagar-tudo" role="menuitem" class="perigo">🗑 Apagar tudo</button>
@@ -58,6 +60,23 @@
           </span>
         </div>
       </div>
+    </div>
+
+    <!-- Escondidos até existir o que mostrar: lista vazia de conta ou de
+         orçamento só ocupa a tela de quem ainda não usa o recurso. -->
+    <div class="card" id="card-contas" hidden>
+      <h2 class="card-titulo">Contas</h2>
+      <div id="contas-conteudo"></div>
+    </div>
+
+    <div class="card" id="card-faturas" hidden>
+      <h2 class="card-titulo">Faturas em aberto</h2>
+      <div id="faturas-conteudo"></div>
+    </div>
+
+    <div class="card" id="card-orcamento" hidden>
+      <h2 class="card-titulo">Orçamento do mês</h2>
+      <div id="orcamento-conteudo"></div>
     </div>
 
     <div class="card" id="card-categorias">
@@ -98,9 +117,10 @@
   <div class="folha-resposta" id="folha-resposta"></div>
   <div class="dicas" id="dicas">
     <button class="dica" data-t="gastei 45 no mercado">gastei 45 no mercado</button>
-    <button class="dica" data-t="almoço 32">almoço 32</button>
+    <button class="dica" data-t="comprei geladeira 1200 em 12x no cartão">geladeira 1200 em 12x no cartão</button>
     <button class="dica" data-t="recebi 3000 de salário">recebi 3000 de salário</button>
-    <button class="dica" data-t="quanto gastei esse mês?">quanto gastei?</button>
+    <button class="dica" data-t="qual meu saldo?">qual meu saldo?</button>
+    <button class="dica" data-t="como está minha fatura?">minha fatura</button>
   </div>
   <form class="form-entrada" id="form" autocomplete="off">
     <input id="entrada" type="text" placeholder="gastei 45 no mercado" aria-label="Escreva o lançamento">
@@ -108,8 +128,21 @@
   </form>
 </div>
 
+<!-- Folha genérica: o conteúdo (conta, orçamento, pagamento) é montado
+     pelo app.js. Uma folha só evita três blocos quase iguais aqui. -->
+<div class="folha folha-alta" id="folha-form" hidden role="dialog" aria-modal="true"
+     aria-labelledby="folha-form-titulo">
+  <div class="puxador"></div>
+  <h2 class="folha-titulo" id="folha-form-titulo">—</h2>
+  <div id="folha-form-corpo"></div>
+</div>
+
 <input type="file" id="arquivo" accept="application/json,.json" hidden>
 
+<!-- Ordem importa: regras não depende de nada, dados usa regras,
+     app usa os dois mais o parser. -->
+<script src="./regras.js"></script>
+<script src="./dados.js"></script>
 <script src="./parser.js"></script>
 <script src="./app.js"></script>
 </body>

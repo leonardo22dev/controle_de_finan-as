@@ -1,6 +1,5 @@
 /* Armazenamento local + interface. Nada sai do aparelho. */
 
-const CHAVE = 'financebot.dados.v1';
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
   'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
@@ -25,31 +24,21 @@ const MAX_SEGMENTOS = 6;   // composição de relance: nunca mais que isso
 
 /* ------------------------------------------------------------ persistência */
 
-function carregar() {
-  try {
-    const bruto = localStorage.getItem(CHAVE);
-    if (!bruto) return { versao: 1, lancamentos: [] };
-    const d = JSON.parse(bruto);
-    if (!Array.isArray(d.lancamentos)) return { versao: 1, lancamentos: [] };
-    return d;
-  } catch (e) {
-    console.error('dados corrompidos, começando do zero', e);
-    return { versao: 1, lancamentos: [] };
-  }
-}
+/* Armazenamento e consultas moram em dados.js, testado em node. Aqui ficou só
+   a interface. A separação é o que permite ter bateria de teste para fatura,
+   parcela e saldo sem precisar de navegador. */
+const D = window.Dados;
 
-function salvar(dados) {
-  try {
-    localStorage.setItem(CHAVE, JSON.stringify(dados));
-    return true;
-  } catch (e) {
-    alert('Não consegui salvar — o armazenamento do navegador está cheio. '
-      + 'Exporte seus dados pelo menu e apague lançamentos antigos.');
-    return false;
-  }
-}
+/* dados.js nunca deixa a exceção subir (modo privado do Safari, cota cheia);
+   avisar o usuário é papel da interface. */
+D.ouvintes.aoFalharSalvar = () => {
+  alert('Não consegui salvar — o armazenamento do navegador está cheio ou '
+    + 'bloqueado. Exporte seus dados pelo menu e apague lançamentos antigos.');
+};
 
-let DADOS = carregar();
+const total = (tipo, i, f, categoria) => D.total(tipo, i, f, categoria);
+const porCategoria = (tipo, i, f) => D.porCategoria(tipo, i, f);
+const doIntervalo = (i, f) => D.doIntervalo(i, f);
 
 /* -------------------------------------------------------------- formatação */
 
@@ -69,9 +58,13 @@ function iso(d) {
 
 const isoHoje = () => iso(new Date());
 
+/* '17 de abril' — e '17 de abril de 2027' quando o ano não é o corrente.
+   Sem o ano, um parcelamento feito em dezembro mostra 'vence 17 de janeiro' e
+   a pessoa entende 'daqui a um mês'. O ano só aparece quando muda. */
 function dataExtenso(s) {
   const [a, m, d] = s.split('-').map(Number);
-  return `${d} de ${MESES[m - 1]}`;
+  const texto = `${d} de ${MESES[m - 1]}`;
+  return a === new Date().getFullYear() ? texto : `${texto} de ${a}`;
 }
 
 function diaCompleto(s) {
@@ -109,34 +102,7 @@ function moverMes(delta) {
   renderizar();
 }
 
-/* ------------------------------------------------------------- consultas --- */
-
-const noIntervalo = (l, i, f) => l.data >= i && l.data <= f;
-
-function total(tipo, i, f, categoria) {
-  return DADOS.lancamentos
-    .filter((l) => l.tipo === tipo && noIntervalo(l, i, f)
-      && (!categoria || l.categoria === categoria))
-    .reduce((s, l) => s + l.valorCentavos, 0);
-}
-
-function porCategoria(tipo, i, f) {
-  const mapa = new Map();
-  for (const l of DADOS.lancamentos) {
-    if (l.tipo !== tipo || !noIntervalo(l, i, f)) continue;
-    const at = mapa.get(l.categoria) || { total: 0, qtd: 0 };
-    at.total += l.valorCentavos; at.qtd += 1;
-    mapa.set(l.categoria, at);
-  }
-  return [...mapa.entries()]
-    .map(([categoria, v]) => ({ categoria, ...v }))
-    .sort((a, b) => b.total - a.total);
-}
-
-function doIntervalo(i, f) {
-  return DADOS.lancamentos.filter((l) => noIntervalo(l, i, f))
-    .sort((a, b) => (a.data === b.data ? b.id - a.id : b.data.localeCompare(a.data)));
-}
+/* As consultas vivem em dados.js — ver os apelidos no topo. */
 
 /* ------------------------------------------------------------ renderização */
 
@@ -222,16 +188,131 @@ function renderCategorias() {
   alvo.innerHTML = html + '</div>';
 }
 
+/* ------------------------------------------------- contas, fatura, orçamento */
+
+function renderContas() {
+  const alvo = $('#card-contas');
+  const contas = D.contas();
+
+  // Sem conta cadastrada o cartão inteiro some: não adianta ocupar a tela com
+  // uma lista vazia de algo que a pessoa talvez nem vá usar.
+  if (!contas.length) { alvo.hidden = true; return; }
+  alvo.hidden = false;
+
+  let html = '';
+  let disponivel = 0;
+  for (const c of contas) {
+    const saldo = D.saldoConta(c.id);
+    const ehCartao = c.tipo === 'cartao';
+    if (!ehCartao) disponivel += saldo;
+    const valor = ehCartao ? -saldo : saldo;
+    const icone = ehCartao ? '💳' : (c.tipo === 'dinheiro' ? '💵' : '🏦');
+    const nota = ehCartao
+      ? (valor > 0 ? 'fatura em aberto' : 'sem dívida')
+      : TIPO_ROTULO[c.tipo];
+
+    html += `
+      <div class="conta-linha">
+        <span class="conta-icone" aria-hidden="true">${icone}</span>
+        <span>
+          <span class="conta-nome">${escapar(c.nome)}</span><br>
+          <span class="conta-tipo">${escapar(nota)}</span>
+        </span>
+        <span class="conta-valor ${ehCartao && valor > 0 ? 'devendo' : ''}">${brl(valor)}</span>
+      </div>`;
+  }
+
+  html += `<div class="conta-total">Disponível (fora o cartão)
+             <strong>${brl(disponivel)}</strong></div>`;
+  $('#contas-conteudo').innerHTML = html;
+}
+
+function renderFaturas() {
+  const alvo = $('#card-faturas');
+  const cartoes = D.contas().filter((c) => c.tipo === 'cartao');
+  const linhas = [];
+
+  for (const c of cartoes) {
+    for (const f of D.faturasEmAberto(c.id)) {
+      linhas.push({ conta: c, ...f });
+    }
+  }
+  if (!linhas.length) { alvo.hidden = true; return; }
+  alvo.hidden = false;
+
+  linhas.sort((a, b) => a.faturaEm.localeCompare(b.faturaEm));
+
+  let html = '';
+  for (const l of linhas) {
+    html += `
+      <div class="fatura-linha">
+        <span>
+          <span class="fatura-cartao">${escapar(l.conta.nome)}</span><br>
+          <span class="fatura-venc">vence ${dataExtenso(l.faturaEm)} ·
+            ${l.qtd} compra${l.qtd === 1 ? '' : 's'}</span>
+        </span>
+        <span class="fatura-valor">${brl(l.total)}</span>
+        <button class="btn-pagar" data-cartao="${l.conta.id}"
+                data-fatura="${l.faturaEm}">Pagar</button>
+      </div>`;
+  }
+  $('#faturas-conteudo').innerHTML = html;
+}
+
+function renderOrcamento() {
+  const alvo = $('#card-orcamento');
+  const [i, f] = intervaloVisivel();
+  const situacao = D.situacaoOrcamento(i, f);
+
+  if (!situacao.length) { alvo.hidden = true; return; }
+  alvo.hidden = false;
+
+  let html = '';
+  for (const s of situacao) {
+    const estado = s.estourou ? 'estourou' : (s.alerta ? 'alerta' : 'ok');
+    const pct = Math.min(s.fracao, 1) * 100;
+    html += `
+      <div class="orc-linha">
+        <div class="orc-topo">
+          <span class="orc-nome">${escapar(Parser.ROTULOS[s.categoria] || s.categoria)}</span>
+          <span class="orc-num">${brl(s.gasto)} <span class="orc-de">de ${brl(s.limite)}</span></span>
+        </div>
+        <div class="orc-trilho" role="img"
+             aria-label="${Math.round(s.fracao * 100)}% do orçamento usado">
+          <span class="orc-barra ${estado}" style="width:${pct}%"></span>
+        </div>
+        <div class="orc-nota ${estado}">${s.estourou
+          ? `estourou em ${brl(-s.restante)}`
+          : `restam ${brl(s.restante)}`}</div>
+      </div>`;
+  }
+  $('#orcamento-conteudo').innerHTML = html;
+}
+
 function itemLancamento(l) {
-  const nome = Parser.ROTULOS[l.categoria] || l.categoria;
-  const icone = Parser.ICONES[l.categoria] || '📦';
-  const sinal = l.tipo === 'receita' ? '+' : '−';
+  const ehTransferencia = l.tipo === 'transferencia';
+  const nome = ehTransferencia
+    ? 'Transferência'
+    : (Parser.ROTULOS[l.categoria] || l.categoria);
+  const icone = ehTransferencia ? '🔄' : (Parser.ICONES[l.categoria] || '📦');
+  const sinal = l.tipo === 'receita' ? '+' : (ehTransferencia ? '' : '−');
+
+  // Marcas que explicam de onde veio o lançamento sem abrir nada.
+  let marcas = '';
+  if (l.parcelaNum) {
+    marcas += `<span class="marca">${l.parcelaNum}/${l.parcelaTotal}</span>`;
+  }
+  if (l.contaId !== null && l.contaId !== undefined) {
+    const c = D.obterConta(l.contaId);
+    if (c) marcas += `<span class="marca">${escapar(c.nome)}</span>`;
+  }
+
   return `
     <button class="lanc" data-id="${l.id}">
       <span class="lanc-icone" aria-hidden="true">${icone}</span>
       <span>
         <span class="lanc-desc">${escapar(l.descricao)}</span><br>
-        <span class="lanc-cat">${escapar(nome)}</span>
+        <span class="lanc-cat">${escapar(nome)}${marcas}</span>
       </span>
       <span class="lanc-valor ${l.tipo === 'receita' ? 'entra' : ''}">${sinal} ${brl(l.valorCentavos)}</span>
     </button>`;
@@ -273,10 +354,20 @@ function renderizar() {
   $('#mes-prox').disabled = ehMesCorrente();
   $('#mes-prox').style.opacity = ehMesCorrente() ? .3 : 1;
   renderResumo();
+  renderContas();
+  renderFaturas();
+  renderOrcamento();
   renderCategorias();
   renderRecentes();
   renderTransacoes();
 }
+
+const TIPO_ROTULO = {
+  corrente: 'conta corrente',
+  dinheiro: 'dinheiro em espécie',
+  poupanca: 'poupança',
+  cartao: 'cartão de crédito',
+};
 
 /* ----------------------------------------------------------------- ações --- */
 
@@ -287,23 +378,82 @@ function registrar(tipo, args) {
   }
   if (valor <= 0) return 'O valor precisa ser maior que zero.';
 
-  const l = {
-    id: Date.now() + Math.floor(Math.random() * 1000),
-    tipo,
-    valorCentavos: paraCentavos(valor),
-    categoria: args.categoria || 'outros',
-    descricao: (args.descricao || '').trim() || 'sem descrição',
-    data: args.data || isoHoje(),
-    criadoEm: new Date().toISOString(),
-  };
-  DADOS.lancamentos.push(l);
-  salvar(DADOS);
+  const centavos = paraCentavos(valor);
+  const categoria = args.categoria || 'outros';
+  const parcelas = Math.max(1, Number(args.parcelas) || 1);
+  // O interpretador devolve o TIPO de conta ('cartao'); quem sabe qual conta é
+  // essa são os dados. Sem conta cadastrada, o lançamento fica sem conta — e
+  // continua valendo, como no app antigo.
+  const contaId = D.resolverConta(args.conta);
 
-  const rotulo = Parser.ROTULOS[l.categoria] || l.categoria;
-  const icone = Parser.ICONES[l.categoria] || (tipo === 'gasto' ? '💸' : '💰');
-  const quando = l.data === isoHoje() ? 'hoje' : dataExtenso(l.data);
-  return `${icone} <strong>${brl(l.valorCentavos)}</strong> · ${escapar(rotulo)}`
-    + `<span class="sub">${escapar(l.descricao)} — ${quando}</span>`;
+  let ids;
+  try {
+    ids = D.registrar({
+      tipo,
+      valorCentavos: centavos,
+      categoria,
+      descricao: args.descricao,
+      data: args.data || isoHoje(),
+      contaId,
+      parcelas,
+    });
+  } catch (e) {
+    return `Não consegui registrar: ${escapar(e.message)}`;
+  }
+
+  const primeiro = D.obterLancamento(ids[0]);
+  const rotulo = Parser.ROTULOS[categoria] || categoria;
+  const icone = Parser.ICONES[categoria] || (tipo === 'gasto' ? '💸' : '💰');
+  const conta = contaId === null ? null : D.obterConta(contaId);
+  const onde = conta ? ` · ${escapar(conta.nome)}` : '';
+
+  // Avisa quando a dica de conta não achou nada: silêncio aqui faria a pessoa
+  // achar que lançou no cartão quando não lançou.
+  const semConta = args.conta && contaId === null
+    ? '<span class="sub">Nenhuma conta cadastrada para isso — '
+      + 'crie em ⋯ → Nova conta.</span>'
+    : '';
+
+  if (parcelas > 1) {
+    const ultimo = D.obterLancamento(ids[ids.length - 1]);
+    const faturas = primeiro.faturaEm
+      ? `<span class="sub">Da fatura que vence ${dataExtenso(primeiro.faturaEm)}`
+        + ` até ${dataExtenso(ultimo.faturaEm)}</span>`
+      : `<span class="sub">De ${dataExtenso(primeiro.data)}`
+        + ` a ${dataExtenso(ultimo.data)}</span>`;
+    return `${icone} <strong>${brl(centavos)}</strong> em ${parcelas}x de `
+      + `<strong>${brl(primeiro.valorCentavos)}</strong> · ${escapar(rotulo)}${onde}`
+      + `<span class="sub">${escapar(primeiro.descricao)}</span>`
+      + faturas + semConta + alertaOrcamento(tipo, categoria);
+  }
+
+  const quando = primeiro.data === isoHoje() ? 'hoje' : dataExtenso(primeiro.data);
+  const fatura = primeiro.faturaEm
+    ? `<span class="sub">Entra na fatura que vence ${dataExtenso(primeiro.faturaEm)}</span>`
+    : '';
+  return `${icone} <strong>${brl(centavos)}</strong> · ${escapar(rotulo)}${onde}`
+    + `<span class="sub">${escapar(primeiro.descricao)} — ${quando}</span>`
+    + fatura + semConta + alertaOrcamento(tipo, categoria);
+}
+
+/* Aviso de orçamento junto da confirmação: é o momento em que a informação
+   muda o comportamento. Num relatório que a pessoa não abre, não muda. */
+function alertaOrcamento(tipo, categoria) {
+  if (tipo !== 'gasto') return '';
+  const h = new Date();
+  const inicio = iso(new Date(h.getFullYear(), h.getMonth(), 1));
+  const s = D.situacaoOrcamento(inicio, iso(h))
+    .find((x) => x.categoria === categoria);
+  if (!s) return '';
+  if (s.estourou) {
+    return `<span class="sub alerta">⚠️ Orçamento de ${escapar(Parser.ROTULOS[categoria] || categoria)}`
+      + ` estourou: ${brl(s.gasto)} de ${brl(s.limite)}</span>`;
+  }
+  if (s.alerta) {
+    return `<span class="sub alerta">⚠️ Orçamento de ${escapar(Parser.ROTULOS[categoria])}:`
+      + ` ${brl(s.gasto)} de ${brl(s.limite)} — restam ${brl(s.restante)}</span>`;
+  }
+  return '';
 }
 
 function resolverPeriodo(periodo) {
@@ -350,7 +500,7 @@ function consultar(args) {
 
 function listar(args) {
   const qtd = Math.max(1, Math.min(30, Number(args.quantidade) || 10));
-  const itens = [...DADOS.lancamentos].reverse().slice(0, qtd);
+  const itens = [...D.estado().lancamentos].reverse().slice(0, qtd);
   if (!itens.length) return 'Você ainda não tem nenhum lançamento.';
   let html = `<strong>Últimos ${itens.length}</strong>`;
   for (const l of itens) {
@@ -361,16 +511,93 @@ function listar(args) {
 }
 
 function apagarUltimo() {
-  const l = DADOS.lancamentos.pop();
+  const l = D.apagarUltimo();
   if (!l) return 'Não há nada para apagar.';
-  salvar(DADOS);
+  // Parcela solta deixaria as outras onze órfãs e o total errado nos meses
+  // seguintes — o parcelamento sai inteiro.
+  if (l.parcelaGrupo) {
+    const restantes = D.apagarGrupo(l.parcelaGrupo);
+    return `🗑 Parcelamento apagado: ${restantes + 1} parcelas de `
+      + `<strong>${escapar(l.descricao)}</strong>`;
+  }
   return `🗑 Apagado: <strong>${brl(l.valorCentavos)}</strong> · `
     + `${escapar(Parser.ROTULOS[l.categoria] || l.categoria)}`;
 }
 
+/* ------------------------------------------- respostas de conta e cartão --- */
+
+function verSaldo() {
+  const contas = D.contas();
+  if (!contas.length) {
+    return 'Você ainda não cadastrou nenhuma conta.'
+      + '<span class="sub">Toque em ⋯ → Nova conta para começar.</span>';
+  }
+
+  let html = '<strong>Saldo das contas</strong>';
+  let disponivel = 0;
+  for (const c of contas) {
+    const saldo = D.saldoConta(c.id);
+    if (c.tipo === 'cartao') {
+      const divida = -saldo;
+      html += `<span class="sub">💳 ${escapar(c.nome)} · `
+        + (divida > 0 ? `devendo ${brl(divida)}` : 'sem dívida') + '</span>';
+    } else {
+      disponivel += saldo;
+      const icone = c.tipo === 'dinheiro' ? '💵' : '🏦';
+      html += `<span class="sub">${icone} ${escapar(c.nome)} · ${brl(saldo)}</span>`;
+    }
+  }
+  return html + `<span class="sub"><strong>Disponível (fora o cartão): `
+    + `${brl(disponivel)}</strong></span>`;
+}
+
+function verFaturas() {
+  const cartoes = D.contas().filter((c) => c.tipo === 'cartao');
+  if (!cartoes.length) {
+    return 'Você ainda não cadastrou nenhum cartão.'
+      + '<span class="sub">Toque em ⋯ → Nova conta e escolha "cartão de crédito".</span>';
+  }
+
+  let html = '<strong>Faturas em aberto</strong>';
+  for (const c of cartoes) {
+    const abertas = D.faturasEmAberto(c.id);
+    if (!abertas.length) {
+      html += `<span class="sub">💳 ${escapar(c.nome)} · nada em aberto</span>`;
+      continue;
+    }
+    html += `<span class="sub"><strong>💳 ${escapar(c.nome)}</strong></span>`;
+    for (const f of abertas) {
+      html += `<span class="sub">vence ${dataExtenso(f.faturaEm)}: `
+        + `${brl(f.total)} · ${f.qtd} compra${f.qtd === 1 ? '' : 's'}</span>`;
+    }
+  }
+  return html;
+}
+
+function verOrcamento() {
+  const h = new Date();
+  const inicio = iso(new Date(h.getFullYear(), h.getMonth(), 1));
+  const situacao = D.situacaoOrcamento(inicio, iso(h));
+
+  if (!situacao.length) {
+    return 'Você ainda não definiu nenhum <strong>orçamento</strong>.'
+      + '<span class="sub">Toque em ⋯ → Orçamentos para definir um limite por '
+      + 'categoria. Aí eu aviso quando chegar perto.</span>';
+  }
+
+  let html = '<strong>Orçamento do mês</strong>';
+  for (const s of situacao) {
+    const marca = s.estourou ? '🔴' : (s.alerta ? '🟡' : '🟢');
+    html += `<span class="sub">${marca} ${escapar(Parser.ROTULOS[s.categoria] || s.categoria)}`
+      + ` · ${brl(s.gasto)} de ${brl(s.limite)} (${Math.round(s.fracao * 100)}%)</span>`;
+  }
+  return html;
+}
+
 const AJUDA = 'Escreva como você falaria: <em>gastei 45 no mercado</em>, '
-  + '<em>almoço 32 e uber 18</em>, <em>recebi 3000 de salário</em>, '
-  + '<em>quanto gastei com transporte?</em>, <em>apaga o último</em>.';
+  + '<em>comprei geladeira 1200 em 12x no cartão</em>, '
+  + '<em>recebi 3000 de salário</em>, <em>qual meu saldo?</em>, '
+  + '<em>como está minha fatura?</em>, <em>apaga o último</em>.';
 
 function processar(mensagem) {
   const chamadas = Parser.interpretar(mensagem, new Date());
@@ -381,6 +608,9 @@ function processar(mensagem) {
     else if (nome === 'consultar') respostas.push(consultar(args));
     else if (nome === 'listar_ultimos') respostas.push(listar(args));
     else if (nome === 'apagar_ultimo') respostas.push(apagarUltimo());
+    else if (nome === 'ver_saldo') respostas.push(verSaldo());
+    else if (nome === 'ver_faturas') respostas.push(verFaturas());
+    else if (nome === 'ver_orcamento') respostas.push(verOrcamento());
     else if (args.motivo === 'saudacao') respostas.push('Oi! 👋 ' + AJUDA);
     else if (args.motivo === 'nao_entendi') respostas.push('Não entendi essa. 🤔 ' + AJUDA);
     else respostas.push(AJUDA);
@@ -428,20 +658,29 @@ function enviar() {
 /* ---------------------------------------------------------- apagar item --- */
 
 function apagarPorId(id) {
-  const idx = DADOS.lancamentos.findIndex((l) => String(l.id) === String(id));
-  if (idx < 0) return;
-  const l = DADOS.lancamentos[idx];
+  const l = D.obterLancamento(id);
+  if (!l) return;
   const nome = Parser.ROTULOS[l.categoria] || l.categoria;
+
+  // Uma parcela não se apaga sozinha: sumiria uma de doze e os meses seguintes
+  // ficariam errados. Ou vai o parcelamento inteiro, ou nada.
+  if (l.parcelaGrupo) {
+    if (!confirm(`Apagar o parcelamento inteiro de "${l.descricao}" `
+      + `(${l.parcelaTotal} parcelas de ${brl(l.valorCentavos)})?`)) return;
+    D.apagarGrupo(l.parcelaGrupo);
+    renderizar();
+    return;
+  }
+
   if (!confirm(`Apagar ${brl(l.valorCentavos)} · ${nome} (${l.descricao})?`)) return;
-  DADOS.lancamentos.splice(idx, 1);
-  salvar(DADOS);
+  D.apagarId(id);
   renderizar();
 }
 
 /* ------------------------------------------------------- exportar/importar */
 
 function exportar() {
-  const blob = new Blob([JSON.stringify(DADOS, null, 2)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify(D.estado(), null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `financebot-${isoHoje()}.json`;
@@ -456,8 +695,9 @@ function importar(arquivo) {
       const d = JSON.parse(leitor.result);
       if (!Array.isArray(d.lancamentos)) throw new Error('formato inesperado');
       if (!confirm(`Importar ${d.lancamentos.length} lançamentos? Isso substitui os atuais.`)) return;
-      DADOS = { versao: 1, lancamentos: d.lancamentos };
-      salvar(DADOS);
+      // substituir() passa pela migração: backup antigo (sem contas) continua
+      // importável depois da atualização.
+      D.substituir(d);
       renderizar();
     } catch (e) {
       alert('Arquivo inválido: ' + e.message);
@@ -467,9 +707,182 @@ function importar(arquivo) {
 }
 
 function apagarTudo() {
-  if (!confirm('Apagar TODOS os lançamentos? Isso não tem volta.\n\nDica: exporte antes pelo menu.')) return;
-  DADOS = { versao: 1, lancamentos: [] };
-  salvar(DADOS);
+  if (!confirm('Apagar TODOS os lançamentos, contas e orçamentos? Isso não tem volta.'
+    + '\n\nDica: exporte antes pelo menu.')) return;
+  D.limpar();
+  renderizar();
+}
+
+/* ------------------------------------------------------------ formulários */
+
+function abrirForm(titulo, corpoHtml) {
+  $('#folha-form-titulo').textContent = titulo;
+  $('#folha-form-corpo').innerHTML = corpoHtml;
+  $('#folha-form').hidden = false;
+  $('#veu').hidden = false;
+}
+
+function fecharForm() {
+  $('#folha-form').hidden = true;
+  $('#veu').hidden = true;
+}
+
+/* Aceita "1000", "50,75" e "1.000,50" — a mesma leitura de valor do
+   interpretador, para não haver duas regras de número no app. */
+function lerCentavos(texto) {
+  const v = Parser.extrairValores(String(texto || ''));
+  return v.length ? paraCentavos(v[0]) : null;
+}
+
+function formConta() {
+  const existentes = D.contas();
+  let lista = '';
+  if (existentes.length) {
+    lista = '<div class="form-sec">Suas contas</div>';
+    for (const c of existentes) {
+      lista += `
+        <div class="form-conta">
+          <span>${escapar(c.nome)} <span class="conta-tipo">${TIPO_ROTULO[c.tipo]}</span></span>
+          <button class="btn-arquivar" data-conta="${c.id}">arquivar</button>
+        </div>`;
+    }
+  }
+
+  return `
+    <div class="form-sec">Nova conta</div>
+    <label class="campo">
+      <span>Nome</span>
+      <input id="conta-nome" type="text" placeholder="Nubank" autocomplete="off">
+    </label>
+    <label class="campo">
+      <span>Tipo</span>
+      <select id="conta-tipo">
+        <option value="corrente">Conta corrente</option>
+        <option value="dinheiro">Dinheiro em espécie</option>
+        <option value="poupanca">Poupança</option>
+        <option value="cartao">Cartão de crédito</option>
+      </select>
+    </label>
+    <label class="campo">
+      <span>Saldo inicial</span>
+      <input id="conta-saldo" type="text" inputmode="decimal" placeholder="0,00">
+    </label>
+    <div id="campos-cartao" hidden>
+      <label class="campo">
+        <span>Dia do fechamento</span>
+        <input id="conta-fechamento" type="number" min="1" max="31" placeholder="10">
+      </label>
+      <label class="campo">
+        <span>Dia do vencimento</span>
+        <input id="conta-vencimento" type="number" min="1" max="31" placeholder="17">
+      </label>
+      <p class="form-dica">Sem esses dois dias não dá para saber em que fatura
+        cada compra cai.</p>
+    </div>
+    <div class="form-erro" id="conta-erro" hidden></div>
+    <button class="btn-principal" id="conta-criar">Criar conta</button>
+    ${lista}`;
+}
+
+function salvarConta() {
+  const erro = $('#conta-erro');
+  const tipo = $('#conta-tipo').value;
+  const entrada = {
+    nome: $('#conta-nome').value,
+    tipo,
+    saldoInicialCentavos: lerCentavos($('#conta-saldo').value) || 0,
+  };
+  if (tipo === 'cartao') {
+    entrada.diaFechamento = parseInt($('#conta-fechamento').value, 10);
+    entrada.diaVencimento = parseInt($('#conta-vencimento').value, 10);
+    if (!Number.isInteger(entrada.diaFechamento)
+        || !Number.isInteger(entrada.diaVencimento)) {
+      erro.textContent = 'Informe o dia do fechamento e o do vencimento.';
+      erro.hidden = false;
+      return;
+    }
+  }
+
+  try {
+    D.criarConta(entrada);
+  } catch (e) {
+    erro.textContent = e.message;
+    erro.hidden = false;
+    return;
+  }
+  fecharForm();
+  renderizar();
+}
+
+function formOrcamento() {
+  const atuais = Object.fromEntries(
+    D.orcamentos().map((o) => [o.categoria, o.limiteCentavos]),
+  );
+
+  let html = '<p class="form-dica">Deixe em branco para não ter limite. '
+    + 'Aviso em 80% e no estouro.</p>';
+  for (const cat of Parser.CATEGORIAS_GASTO) {
+    const valor = atuais[cat] ? (atuais[cat] / 100).toFixed(2).replace('.', ',') : '';
+    html += `
+      <label class="campo">
+        <span>${escapar(Parser.ROTULOS[cat] || cat)}</span>
+        <input class="orc-input" data-cat="${cat}" type="text"
+               inputmode="decimal" placeholder="—" value="${valor}">
+      </label>`;
+  }
+  return html + '<button class="btn-principal" id="orc-salvar">Salvar orçamentos</button>';
+}
+
+function salvarOrcamentos() {
+  for (const campo of document.querySelectorAll('.orc-input')) {
+    const cat = campo.dataset.cat;
+    const centavos = lerCentavos(campo.value);
+    if (centavos && centavos > 0) D.definirOrcamento(cat, centavos);
+    else D.removerOrcamento(cat);
+  }
+  fecharForm();
+  renderizar();
+}
+
+function formPagarFatura(cartaoId, faturaEm) {
+  const cartao = D.obterConta(cartaoId);
+  const totalDaFatura = D.totalFatura(cartaoId, faturaEm);
+  const origens = D.contas().filter((c) => c.tipo !== 'cartao');
+
+  if (!origens.length) {
+    return `<p class="form-dica">Você precisa de uma conta (corrente, poupança
+      ou dinheiro) para pagar a fatura. Crie uma em ⋯ → Nova conta.</p>`;
+  }
+
+  const opcoes = origens
+    .map((c) => `<option value="${c.id}">${escapar(c.nome)} — ${brl(D.saldoConta(c.id))}</option>`)
+    .join('');
+
+  return `
+    <p class="form-dica">Fatura do <strong>${escapar(cartao.nome)}</strong> que vence
+      ${dataExtenso(faturaEm)}: <strong>${brl(totalDaFatura)}</strong>.</p>
+    <label class="campo">
+      <span>Pagar com</span>
+      <select id="pagar-origem">${opcoes}</select>
+    </label>
+    <p class="form-dica">Pagar a fatura não é uma despesa nova — as compras já
+      foram contadas nas categorias delas. Isso só move o dinheiro.</p>
+    <div class="form-erro" id="pagar-erro" hidden></div>
+    <button class="btn-principal" id="pagar-confirmar"
+            data-cartao="${cartaoId}" data-fatura="${faturaEm}">
+      Pagar ${brl(totalDaFatura)}</button>`;
+}
+
+function confirmarPagamento(cartaoId, faturaEm) {
+  const erro = $('#pagar-erro');
+  try {
+    D.pagarFatura(cartaoId, Number($('#pagar-origem').value), faturaEm, isoHoje());
+  } catch (e) {
+    erro.textContent = e.message;
+    erro.hidden = false;
+    return;
+  }
+  fecharForm();
   renderizar();
 }
 
@@ -508,7 +921,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#nav-transacoes').addEventListener('click', () => trocarTela('transacoes'));
 
   $('#fab').addEventListener('click', abrirFolha);
-  $('#veu').addEventListener('click', fecharFolha);
+  $('#veu').addEventListener('click', () => { fecharFolha(); fecharForm(); });
   $('#form').addEventListener('submit', (e) => { e.preventDefault(); enviar(); });
 
   $('#dicas').addEventListener('click', (e) => {
@@ -519,11 +932,58 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !$('#folha').hidden) fecharFolha();
+    if (e.key !== 'Escape') return;
+    if (!$('#folha').hidden) fecharFolha();
+    if (!$('#folha-form').hidden) fecharForm();
+  });
+
+  // Menu: contas e orçamentos.
+  $('#nova-conta').addEventListener('click', () => {
+    $('#menu').hidden = true;
+    abrirForm('Contas e cartões', formConta());
+  });
+  $('#orcamentos').addEventListener('click', () => {
+    $('#menu').hidden = true;
+    abrirForm('Orçamentos do mês', formOrcamento());
+  });
+
+  // Um ouvinte só para a folha inteira: o conteúdo é remontado a cada abertura,
+  // então prender ouvinte em cada botão vazaria a cada render.
+  $('#folha-form').addEventListener('click', (e) => {
+    if (e.target.id === 'conta-criar') salvarConta();
+    else if (e.target.id === 'orc-salvar') salvarOrcamentos();
+    else if (e.target.id === 'pagar-confirmar') {
+      confirmarPagamento(Number(e.target.dataset.cartao), e.target.dataset.fatura);
+    } else if (e.target.classList.contains('btn-arquivar')) {
+      const c = D.obterConta(e.target.dataset.conta);
+      if (c && confirm(`Arquivar "${c.nome}"? O histórico continua; ela só sai `
+        + 'da lista do dia a dia.')) {
+        D.arquivarConta(c.id);
+        abrirForm('Contas e cartões', formConta());
+        renderizar();
+      }
+    }
+  });
+
+  $('#folha-form').addEventListener('change', (e) => {
+    // Fechamento e vencimento só fazem sentido em cartão.
+    if (e.target.id === 'conta-tipo') {
+      $('#campos-cartao').hidden = e.target.value !== 'cartao';
+    }
+  });
+
+  // Botão "Pagar" no cartão de faturas.
+  document.querySelector('main').addEventListener('click', (e) => {
+    const b = e.target.closest('.btn-pagar');
+    if (!b) return;
+    e.stopPropagation();
+    abrirForm('Pagar fatura',
+      formPagarFatura(Number(b.dataset.cartao), b.dataset.fatura));
   });
 
   // Toque num lançamento (em qualquer tela) apaga, com confirmação.
   document.querySelector('main').addEventListener('click', (e) => {
+    if (e.target.closest('.btn-pagar')) return;
     const b = e.target.closest('.lanc');
     if (b) apagarPorId(b.dataset.id);
   });

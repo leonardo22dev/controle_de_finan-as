@@ -92,7 +92,7 @@ PALAVRAS_GASTO: list[tuple[str, str]] = [
     ("mesa", "compras"), ("cadeira", "compras"), ("armario", "compras"),
     ("guarda roupa", "compras"), ("tv", "compras"), ("televisao", "compras"),
     ("monitor", "compras"), ("fone", "compras"), ("videogame", "compras"),
-    ("bicicleta", "compras"), ("perfume", "compras"), ("oculos", "compras"),
+    ("bicicleta", "compras"), ("perfume", "compras"),
 
     # mercado
     ("supermercado", "mercado"), ("mercado", "mercado"), ("feira", "mercado"),

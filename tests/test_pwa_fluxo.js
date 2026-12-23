@@ -1,0 +1,261 @@
+/* Fluxo ponta a ponta do PWA: a frase digitada vira lançamento.
+ *
+ *     node tests/test_pwa_fluxo.js
+ *
+ * Carrega o app.js DE VERDADE (com um DOM mínimo de mentira) e chama o mesmo
+ * `processar()` que o botão de enviar chama. É o caminho que o dedo do usuário
+ * percorre — testar só as camadas de baixo deixaria passar erro de amarração.
+ */
+
+const fs = require('fs');
+const path = require('path');
+
+const PWA = path.join(__dirname, '..', 'pwa');
+
+/* DOM mínimo. O app.js só toca o DOM dentro de funções de interface e no
+   DOMContentLoaded — que nunca é disparado aqui. O que sobra é `escapar()`,
+   que usa createElement para escapar HTML. */
+function domFalso() {
+  const criar = () => {
+    const el = {
+      _texto: '',
+      set textContent(v) { this._texto = String(v); },
+      get textContent() { return this._texto; },
+      get innerHTML() {
+        return this._texto
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      },
+    };
+    return el;
+  };
+  return {
+    createElement: criar,
+    addEventListener: () => {},
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  };
+}
+
+function armazenamentoFalso() {
+  const mapa = new Map();
+  return {
+    getItem: (k) => (mapa.has(k) ? mapa.get(k) : null),
+    setItem: (k, v) => mapa.set(k, String(v)),
+    removeItem: (k) => mapa.delete(k),
+  };
+}
+
+function carregarApp() {
+  const fonte = ['regras.js', 'dados.js', 'parser.js']
+    .map((a) => fs.readFileSync(path.join(PWA, a), 'utf8'))
+    .join('\n;\n')
+    // No navegador `window.Parser = …` cria uma global, então o app.js usa
+    // `Parser` solto. Aqui o window é um objeto comum, então declaramos.
+    + '\n;const Parser = window.Parser;\n'
+    + fs.readFileSync(path.join(PWA, 'app.js'), 'utf8')
+    + '\n;return { processar, registrar, verSaldo, verFaturas, verOrcamento, D };';
+
+  const janela = {
+    localStorage: armazenamentoFalso(),
+    addEventListener: () => {},
+    matchMedia: () => ({ matches: false }),
+    navigator: { userAgent: 'node', standalone: false },
+  };
+  const documento = domFalso();
+
+  // eslint-disable-next-line no-new-func
+  return new Function('window', 'document', 'navigator', 'alert', 'confirm',
+    'localStorage', fonte)(
+    janela, documento, janela.navigator, () => {}, () => true, janela.localStorage,
+  );
+}
+
+let passou = 0;
+const falhas = [];
+const grupo = (n) => console.log('\n[' + n + ']');
+
+function checar(nome, ok, detalhe) {
+  if (ok) { passou++; console.log('  ok   ' + nome); }
+  else { falhas.push(nome); console.log('  FALHA ' + nome + ' ' + (detalhe === undefined ? '' : detalhe)); }
+}
+
+/* Texto sem marcação, para procurar o que o usuário de fato leria. */
+const limpo = (html) => String(html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+
+// ---------------------------------------------------------------------------
+
+function testarGastoSimples() {
+  grupo('digitar um gasto');
+  const { processar, D } = carregarApp();
+
+  const r = limpo(processar('gastei 45,90 no mercado').join(' '));
+  checar('confirma o valor', r.includes('R$ 45,90'), r);
+  checar('confirma a categoria', r.includes('Mercado'), r);
+  checar('gravou no armazenamento',
+    D.estado().lancamentos.length === 1, String(D.estado().lancamentos.length));
+  checar('gravou em centavos inteiros',
+    D.estado().lancamentos[0].valorCentavos === 4590,
+    String(D.estado().lancamentos[0].valorCentavos));
+}
+
+function testarCartaoSemConta() {
+  grupo('cartão sem conta cadastrada');
+  const { processar, D } = carregarApp();
+
+  // Quem nunca criou conta e escreve "no cartão" precisa ser avisado — em
+  // silêncio, a pessoa acharia que lançou no cartão.
+  const r = limpo(processar('gastei 200 no cartao').join(' '));
+  checar('registra mesmo assim', D.estado().lancamentos.length === 1);
+  checar('avisa que não há conta', /nenhuma conta cadastrada/i.test(r), r);
+  checar('lançamento fica sem conta',
+    D.estado().lancamentos[0].contaId === null);
+}
+
+function testarParcelamentoNoCartao() {
+  grupo('parcelar no cartão');
+  const { processar, D } = carregarApp();
+  const cartao = D.criarConta({
+    nome: 'Visa', tipo: 'cartao', diaFechamento: 10, diaVencimento: 17,
+  });
+
+  const r = limpo(processar('comprei geladeira 2400 em 12x no cartao').join(' '));
+
+  checar('criou 12 parcelas', D.estado().lancamentos.length === 12,
+    String(D.estado().lancamentos.length));
+  checar('todas no cartão',
+    D.estado().lancamentos.every((l) => l.contaId === cartao));
+  checar('resposta diz 12x', r.includes('12x'), r);
+  checar('resposta mostra o valor da parcela', r.includes('R$ 200,00'), r);
+  checar('resposta cita a conta', r.includes('Visa'), r);
+  checar('categoria certa (eletrodoméstico é compras)',
+    D.estado().lancamentos[0].categoria === 'compras',
+    D.estado().lancamentos[0].categoria);
+  checar('descrição limpa', D.estado().lancamentos[0].descricao === 'geladeira',
+    JSON.stringify(D.estado().lancamentos[0].descricao));
+
+  const faturas = D.estado().lancamentos.map((l) => l.faturaEm);
+  checar('12 faturas distintas', new Set(faturas).size === 12,
+    String(new Set(faturas).size));
+  checar('soma das parcelas bate com o total',
+    D.estado().lancamentos.reduce((s, l) => s + l.valorCentavos, 0) === 240000);
+  checar('nenhuma parcela sem fatura', faturas.every((f) => f !== null));
+
+  // O mês da compra conta só a primeira parcela.
+  const hoje = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  const ini = `${hoje.getFullYear()}-${p(hoje.getMonth() + 1)}-01`;
+  const fim = `${hoje.getFullYear()}-${p(hoje.getMonth() + 1)}-31`;
+  checar('mês atual conta uma parcela só', D.total('gasto', ini, fim) === 20000,
+    String(D.total('gasto', ini, fim)));
+}
+
+function testarConsultas() {
+  grupo('perguntar saldo, fatura e orçamento');
+  const { processar, D } = carregarApp();
+  const cc = D.criarConta({
+    nome: 'Nubank', tipo: 'corrente', saldoInicialCentavos: 250000,
+  });
+  D.criarConta({ nome: 'Visa', tipo: 'cartao', diaFechamento: 10, diaVencimento: 17 });
+
+  processar('comprei tenis 300 no cartao');
+
+  let r = limpo(processar('qual meu saldo?').join(' '));
+  checar('saldo lista a conta', r.includes('Nubank'), r);
+  checar('saldo mostra o valor', r.includes('R$ 2.500,00'), r);
+  checar('saldo mostra a dívida do cartão', r.includes('R$ 300,00'), r);
+  checar('saldo separa o disponível', /Dispon[ií]vel/i.test(r), r);
+
+  r = limpo(processar('como esta minha fatura?').join(' '));
+  checar('fatura mostra o cartão', r.includes('Visa'), r);
+  checar('fatura mostra o total', r.includes('R$ 300,00'), r);
+  checar('fatura mostra o vencimento', /vence \d+ de \w+/i.test(r), r);
+
+  r = limpo(processar('como esta meu orcamento?').join(' '));
+  checar('sem orçamento o app explica', /n[ãa]o definiu nenhum/i.test(r), r);
+
+  D.definirOrcamento('mercado', 10000);
+  r = limpo(processar('como esta meu orcamento?').join(' '));
+  checar('com orçamento mostra a categoria', r.includes('Mercado'), r);
+}
+
+function testarAlertaOrcamento() {
+  grupo('aviso de orçamento na confirmação');
+  const { processar, D } = carregarApp();
+  D.definirOrcamento('mercado', 10000);   // R$ 100
+
+  let r = limpo(processar('gastei 50 no mercado').join(' '));
+  checar('50% não avisa', !/or[çc]amento/i.test(r), r);
+
+  r = limpo(processar('gastei 35 no mercado').join(' '));
+  checar('85% avisa', /or[çc]amento/i.test(r), r);
+  checar('avisa quanto resta', r.includes('R$ 15,00'), r);
+
+  r = limpo(processar('gastei 40 no mercado').join(' '));
+  checar('estouro avisa', /estourou/i.test(r), r);
+}
+
+function testarApagarParcelamento() {
+  grupo('apagar o último quando é parcelamento');
+  const { processar, D } = carregarApp();
+  D.criarConta({ nome: 'Visa', tipo: 'cartao', diaFechamento: 10, diaVencimento: 17 });
+
+  processar('comprei sofa 1200 em 6x no cartao');
+  checar('seis parcelas criadas', D.estado().lancamentos.length === 6,
+    String(D.estado().lancamentos.length));
+
+  const r = limpo(processar('apaga o ultimo').join(' '));
+  checar('apaga o parcelamento inteiro', D.estado().lancamentos.length === 0,
+    String(D.estado().lancamentos.length));
+  checar('resposta explica que foram 6', r.includes('6 parcelas'), r);
+}
+
+function testarNaoRegrediu() {
+  grupo('o que já funcionava continua');
+  const { processar, D } = carregarApp();
+
+  processar('gastei 30 no almoco e 15 no uber');
+  checar('dois lançamentos numa frase', D.estado().lancamentos.length === 2,
+    String(D.estado().lancamentos.length));
+
+  processar('recebi 3000 de salario');
+  checar('receita entra', D.estado().lancamentos.some((l) => l.tipo === 'receita'));
+
+  const r = limpo(processar('quanto gastei esse mes?').join(' '));
+  checar('consulta responde com total', /R\$ 45,00/.test(r), r);
+
+  const ajuda = limpo(processar('oi').join(' '));
+  checar('saudação responde ajuda', /Oi!/.test(ajuda), ajuda);
+
+  const nada = limpo(processar('blablabla').join(' '));
+  checar('frase sem valor não vira lançamento',
+    D.estado().lancamentos.length === 3, String(D.estado().lancamentos.length));
+  checar('frase sem valor explica', /Escreva como/.test(nada), nada);
+}
+
+// ---------------------------------------------------------------------------
+
+function main() {
+  console.log('='.repeat(60));
+  console.log('  finance-bot · fluxo do PWA (app.js real)');
+  console.log('='.repeat(60));
+
+  testarGastoSimples();
+  testarCartaoSemConta();
+  testarParcelamentoNoCartao();
+  testarConsultas();
+  testarAlertaOrcamento();
+  testarApagarParcelamento();
+  testarNaoRegrediu();
+
+  console.log('\n' + '='.repeat(60));
+  if (falhas.length) {
+    console.log(`  ${falhas.length} FALHA(S): ${falhas.join(', ')}`);
+    process.exit(1);
+  }
+  console.log(`  Tudo passou. (${passou} checagens)`);
+}
+
+main();

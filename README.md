@@ -78,7 +78,17 @@ Rodam sem chave de API e sem internet:
 .\.venv\Scripts\python.exe -m tests.test_financas  # contas, cartão, parcelas, fixas, orçamento
 ```
 
-São 369 checagens no total. Todas rodam offline.
+O lado do app (JS) roda em node, sem navegador:
+
+```powershell
+node tests\test_pwa.js         # regras de fatura e parcela + interpretador
+node tests\test_pwa_dados.js   # armazenamento, contas, cartão, orçamento
+node tests\test_pwa_shell.js   # amarração entre app.js, index.html e CSS
+node tests\test_pwa_fluxo.js   # fluxo real: frase digitada -> lançamento
+```
+
+São **609 checagens** no total — 382 em Python, 227 em JS. Todas rodam offline,
+sem chave de API.
 
 ---
 
@@ -204,15 +214,46 @@ Uma segunda interface, **independente do bot**: roda no Android e no iPhone,
 instala na tela inicial com ícone, funciona offline e **não usa servidor
 nenhum**. Os dados ficam no próprio aparelho (`localStorage`).
 
-Duas telas + folha de lançamento:
+O app tem **contas, cartão de crédito com fatura, parcelamento e orçamento** —
+as mesmas regras do núcleo Python (ver "As duas metades", abaixo).
+
+Duas telas + folhas:
 
 | | |
 |---|---|
-| **Início** | saldo do mês, pílulas receitas/despesas, composição por categoria, últimos lançamentos |
-| **Transações** | tudo do mês agrupado por dia; tocar num item apaga (com confirmação) |
+| **Início** | saldo do mês, contas e cartões, faturas em aberto, orçamento, composição por categoria, últimos lançamentos |
+| **Transações** | tudo do mês agrupado por dia, com marca de parcela (3/12) e conta; tocar num item apaga (com confirmação) |
 | **Folha (+)** | entrada em linguagem natural — a mesma do bot, com atalhos sugeridos |
+| **⋯ → Contas e cartões** | criar conta corrente, dinheiro, poupança ou cartão (com fechamento e vencimento); arquivar |
+| **⋯ → Orçamentos** | limite por categoria, com aviso em 80% e no estouro |
 
 O seletor de mês no topo vale para as duas telas.
+
+### Como está dividido
+
+```
+regras.js   fatura do cartão, parcelas, dia do mês — puro, sem estado
+   ↑
+dados.js    localStorage + consultas (contas, saldo, fatura, orçamento)
+   ↑
+parser.js   interpretador por regras
+   ↑
+app.js      só interface: renderização, folhas, eventos
+```
+
+A separação não é enfeite: `dados.js` roda em node, então fatura, parcela e
+saldo têm bateria de teste sem precisar de navegador. Antes disso, tudo morava
+no `app.js` e só dava para testar à mão.
+
+### Cartão e parcelas no app
+
+Escreva **"comprei geladeira 2400 em 12x no cartão"** e o app cria doze
+parcelas, cada uma na fatura do seu mês. A resposta diz de qual fatura até
+qual, com o ano quando o parcelamento cruza o fim do ano.
+
+Sem cartão cadastrado, o app **avisa** em vez de registrar em silêncio no lugar
+errado. Pagar a fatura é um botão no cartão de faturas — e é uma transferência,
+não uma despesa nova (as compras já foram contadas nas categorias delas).
 
 ### Sobre o gráfico
 
@@ -272,22 +313,31 @@ Cloudflare Pages, Netlify e Vercel funcionam igual, com o mesmo custo: zero.
 O menu (⋯) tem exportar/importar JSON, que é o backup manual e também o jeito
 de levar os dados para outro aparelho.
 
-### As regras eram as mesmas do bot — e hoje divergem
+### As duas metades: mesma regra, dados separados
 
-`pwa/parser.js` nasceu como porte fiel de `app/parser_local.py`. Desde o núcleo
-financeiro **os dois divergiram**: o lado Python passou a entender parcelas
-("em 12x"), conta de origem ("no cartão", "em dinheiro") e as consultas de
-saldo, fatura e orçamento. O `parser.js` não entende nada disso, e o PWA não tem
-onde guardar — não existe conta nem cartão no `localStorage`.
+As regras de fatura e parcela existem **duas vezes** no projeto: `app/regras.py`
+e `pwa/regras.js`. Isso é dívida conhecida, não descuido — enquanto o app não
+tiver servidor, as duas metades precisam calcular sozinhas.
 
-Portar só o parser não resolveria: sem o modelo de contas do outro lado, o app
-entenderia "no cartão" e não teria o que fazer com a informação. Fechar essa
-diferença é o trabalho de dar um servidor ao PWA — o mesmo trabalho de login e
-conta de usuário. Até lá, as duas metades são produtos diferentes, e o README
-assume isso em vez de fingir paridade.
+A defesa contra elas divergirem em silêncio é **a mesma bateria dos dois
+lados**: os casos de fatura e parcela em `tests/test_pwa.js` são cópia dos de
+`tests/test_financas.py`, caso a caso. Mexeu num, mexa no outro e rode as duas.
+No dia em que o app virar cliente de uma API, `pwa/regras.js` e `pwa/dados.js`
+somem.
 
-Mexeu nas regras comuns (categorias, valores, datas)? Mexa nos dois e rode os
-dois conjuntos de teste.
+**O que ainda difere de propósito:**
+
+| | bot (Python) | app (PWA) |
+|---|---|---|
+| Contas, cartão, fatura, parcelas, orçamento | sim | sim |
+| Contas fixas (aluguel todo dia 5) | sim | **não** |
+| Corrigir lançamento (`/corrigir`) | sim | não (só apagar) |
+| Transferência entre contas | sim | só o pagamento de fatura |
+| Onde ficam os dados | SQLite no servidor | `localStorage` do aparelho |
+
+**Os dados não sincronizam.** O que você lança no WhatsApp não aparece no app e
+vice-versa. Isso não se resolve portando mais código: é o trabalho de dar um
+servidor ao app, que é o mesmo trabalho de login e conta de usuário.
 
 ---
 
@@ -357,11 +407,11 @@ Só alertas proativos fora da janela são cobrados.
   Pix por foto é um próximo passo natural — o Claude já lê imagem, então é
   basicamente baixar a mídia da Meta e mandar junto no `ai.py`.
 - **Exportar CSV / dashboard web.**
-- **O PWA não conhece nada disto.** Contas, cartão, parcelas, contas fixas e
-  orçamento existem só no núcleo Python. O app do celular continua com o modelo
-  antigo (gasto/receita em `localStorage`) e **não sincroniza** com o bot. Para
-  o PWA alcançar o núcleo é preciso dar a ele um servidor — que é o mesmo
-  trabalho de login e conta de usuário.
+- **Sincronizar o app com o bot.** Hoje são dois acervos separados (ver "As duas
+  metades"). Exige servidor — o mesmo trabalho de login e conta de usuário.
+- **Contas fixas no app.** Existem no bot; no PWA ainda não.
+- **Corrigir lançamento no app.** No bot é `/corrigir <id> valor=…`; no app só
+  dá para apagar.
 - **Login, conta de usuário e cobrança.** O núcleo já isola tudo por
   `usuario_id` e toda consulta é feita no escopo do dono, mas não há
   autenticação: hoje o identificador é o número de telefone, sem prova. É o

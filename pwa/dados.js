@@ -1,0 +1,517 @@
+/* Camada de dados do PWA: armazenamento + consultas. Nenhum DOM aqui.
+ *
+ * Espelha app/db.py + app/lancamentos.py do núcleo Python. A separação existe
+ * por dois motivos: a interface fica testável em node (tests/test_pwa_dados.js),
+ * e as regras de fatura/parcela ficam num lugar só em vez de espalhadas pela
+ * renderização.
+ *
+ * Dinheiro é SEMPRE inteiro em centavos. Nenhum float é guardado.
+ */
+
+(function (window) {
+  'use strict';
+
+  const CHAVE = 'financebot.dados.v1';   // a chave não muda: é onde os dados
+                                         // dos aparelhos atuais já estão.
+  const VERSAO = 2;
+  const TIPOS_CONTA = ['corrente', 'dinheiro', 'poupanca', 'cartao'];
+
+  const R = window.Regras;
+
+  /* ------------------------------------------------------------- datas --- */
+
+  function paraData(iso) {
+    const [a, m, d] = iso.split('-').map(Number);
+    return new Date(a, m - 1, d);          // local, nunca UTC: 'T00:00Z' volta
+  }                                        // um dia atrás em fuso negativo.
+
+  function paraIso(d) {
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  }
+
+  /* --------------------------------------------------------- a fábrica --- */
+
+  function criarDados(armazenamento) {
+    let dados = carregar();
+    /* Chamado quando o armazenamento recusa a escrita (modo privado, cota
+       cheia). A interface liga o aviso aqui; em teste fica em silêncio. */
+    const ouvintes = { aoFalharSalvar: null };
+
+    function vazio() {
+      return { versao: VERSAO, lancamentos: [], contas: [], orcamentos: [] };
+    }
+
+    /* Migração v1 -> v2: ganha `contas` e os campos de conta/fatura/parcela.
+       Sem isso, quem já usa o app perderia o histórico ao atualizar. */
+    function migrar(d) {
+      if (!d || !Array.isArray(d.lancamentos)) return vazio();
+      if (d.versao === VERSAO && Array.isArray(d.contas)
+          && Array.isArray(d.orcamentos)) return d;
+
+      return {
+        versao: VERSAO,
+        contas: Array.isArray(d.contas) ? d.contas : [],
+        orcamentos: Array.isArray(d.orcamentos) ? d.orcamentos : [],
+        lancamentos: d.lancamentos.map((l) => ({
+          contaId: null,
+          contaDestinoId: null,
+          faturaEm: null,
+          parcelaGrupo: null,
+          parcelaNum: null,
+          parcelaTotal: null,
+          ...l,                       // o que já existia vence o padrão acima
+          contaId: l.contaId === undefined ? null : l.contaId,
+        })),
+      };
+    }
+
+    function carregar() {
+      try {
+        const bruto = armazenamento.getItem(CHAVE);
+        if (!bruto) return vazio();
+        return migrar(JSON.parse(bruto));
+      } catch (e) {
+        // Dado corrompido não pode impedir o app de abrir.
+        console.error('dados ilegíveis, começando do zero', e);
+        return vazio();
+      }
+    }
+
+    function salvar() {
+      try {
+        armazenamento.setItem(CHAVE, JSON.stringify(dados));
+        return true;
+      } catch (e) {
+        // Cota cheia ou modo privado. Avisar é da interface; aqui só não
+        // deixamos a exceção subir e derrubar a operação inteira.
+        if (ouvintes.aoFalharSalvar) ouvintes.aoFalharSalvar(e);
+        return false;
+      }
+    }
+
+    /* Id sequencial a partir do maior já usado. O app antigo usava
+       Date.now()+aleatório, que colide ao criar 12 parcelas no mesmo
+       milissegundo — e id repetido faz o toque apagar o lançamento errado. */
+    function proximoId() {
+      const ids = [
+        ...dados.lancamentos.map((l) => Number(l.id) || 0),
+        ...dados.contas.map((c) => Number(c.id) || 0),
+      ];
+      return (ids.length ? Math.max(...ids) : 0) + 1;
+    }
+
+    /* ------------------------------------------------------- contas --- */
+
+    function contas(incluirArquivadas) {
+      return dados.contas
+        .filter((c) => incluirArquivadas || !c.arquivada)
+        .sort((a, b) => (a.tipo === b.tipo
+          ? a.nome.localeCompare(b.nome, 'pt-BR')
+          : a.tipo.localeCompare(b.tipo)));
+    }
+
+    function obterConta(id) {
+      return dados.contas.find((c) => String(c.id) === String(id));
+    }
+
+    function criarConta(dados_conta) {
+      const nome = (dados_conta.nome || '').trim();
+      const tipo = dados_conta.tipo;
+
+      if (!nome) throw new Error('a conta precisa de um nome');
+      if (!TIPOS_CONTA.includes(tipo)) {
+        throw new Error(`tipo de conta inválido: ${tipo}. Use um de ${TIPOS_CONTA.join(', ')}`);
+      }
+      if (dados.contas.some((c) => c.nome.toLowerCase() === nome.toLowerCase())) {
+        throw new Error(`já existe uma conta chamada ${nome}`);
+      }
+
+      const fechamento = dados_conta.diaFechamento ?? null;
+      const vencimento = dados_conta.diaVencimento ?? null;
+
+      for (const [rotulo, dia] of [['fechamento', fechamento], ['vencimento', vencimento]]) {
+        if (dia !== null && (!Number.isInteger(dia) || dia < 1 || dia > 31)) {
+          throw new Error(`dia de ${rotulo} precisa ser um número de 1 a 31`);
+        }
+      }
+      // Cartão sem fechamento e vencimento não tem como saber em que fatura a
+      // compra cai — e esse é o único motivo de existir o tipo "cartao".
+      if (tipo === 'cartao' && (fechamento === null || vencimento === null)) {
+        throw new Error('cartão de crédito exige dia de fechamento e de vencimento');
+      }
+
+      const conta = {
+        id: proximoId(),
+        nome,
+        tipo,
+        saldoInicialCentavos: Number(dados_conta.saldoInicialCentavos) || 0,
+        diaFechamento: fechamento,
+        diaVencimento: vencimento,
+        limiteCentavos: dados_conta.limiteCentavos ?? null,
+        arquivada: false,
+        criadoEm: new Date().toISOString(),
+      };
+      dados.contas.push(conta);
+      salvar();
+      return conta.id;
+    }
+
+    function arquivarConta(id) {
+      const c = obterConta(id);
+      if (!c) return false;
+      c.arquivada = true;
+      salvar();
+      return true;
+    }
+
+    /* Traduz a dica do interpretador ('cartao', 'dinheiro', 'Nubank') num id.
+       Com mais de um cartão pega o primeiro: resolver ambiguidade exigiria
+       perguntar de volta, e quem tem dois cartões escreve o nome. */
+    function resolverConta(dica) {
+      if (!dica) return null;
+      const ativas = contas();
+      if (!ativas.length) return null;
+
+      const porTipo = ativas.find((c) => c.tipo === dica);
+      if (porTipo) return porTipo.id;
+
+      const alvo = String(dica).trim().toLowerCase();
+      const porNome = ativas.find((c) => c.nome.toLowerCase().includes(alvo));
+      return porNome ? porNome.id : null;
+    }
+
+    /* --------------------------------------------------- lançamentos --- */
+
+    function obterLancamento(id) {
+      return dados.lancamentos.find((l) => String(l.id) === String(id));
+    }
+
+    /* Cria o lançamento (ou as parcelas dele) e devolve os ids criados.
+       Em cartão, cada parcela cai na fatura do seu mês e a competência anda
+       junto: sem isso, R$ 2.400 em 12x apareceria inteiro no mês da compra. */
+    function registrar(entrada) {
+      const valor = Number(entrada.valorCentavos);
+      if (!Number.isInteger(valor) || valor <= 0) {
+        throw new Error('o valor precisa ser um inteiro de centavos maior que zero');
+      }
+
+      const parcelas = Math.max(1, Number(entrada.parcelas) || 1);
+      const contaId = entrada.contaId ?? null;
+      const conta = contaId === null ? null : obterConta(contaId);
+      if (contaId !== null && !conta) {
+        throw new Error(`conta ${contaId} não existe`);
+      }
+
+      const ehCartao = !!conta && conta.tipo === 'cartao';
+      const valores = R.dividirParcelas(valor, parcelas);
+      const grupo = parcelas > 1
+        ? `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
+        : null;
+
+      const base = paraData(entrada.data);
+      const ids = [];
+
+      for (let i = 0; i < valores.length; i++) {
+        const competencia = R.somarMesesData(base, i);
+        const faturaEm = ehCartao
+          ? paraIso(R.vencimentoDaFatura(competencia, conta.diaFechamento, conta.diaVencimento))
+          : null;
+
+        const l = {
+          id: proximoId() + i,     // +i: proximoId() só reconta após o push
+          tipo: entrada.tipo,
+          valorCentavos: valores[i],
+          categoria: entrada.categoria || 'outros',
+          descricao: (entrada.descricao || '').trim() || 'sem descrição',
+          data: paraIso(competencia),
+          contaId,
+          contaDestinoId: null,
+          faturaEm,
+          parcelaGrupo: grupo,
+          parcelaNum: parcelas > 1 ? i + 1 : null,
+          parcelaTotal: parcelas > 1 ? parcelas : null,
+          criadoEm: new Date().toISOString(),
+        };
+        dados.lancamentos.push(l);
+        ids.push(l.id);
+      }
+
+      salvar();
+      return ids;
+    }
+
+    /* Move dinheiro entre contas. Uma linha só, com origem e destino — não duas
+       espelhadas: assim apagar e corrigir funcionam como unidade.
+       Transferência não é gasto nem receita, e todo relatório filtra por tipo,
+       então ela nunca polui o resumo por categoria nem o orçamento. */
+    function transferir(entrada) {
+      const valor = Number(entrada.valorCentavos);
+      if (!Number.isInteger(valor) || valor <= 0) {
+        throw new Error('o valor da transferência precisa ser maior que zero');
+      }
+      if (String(entrada.origemId) === String(entrada.destinoId)) {
+        throw new Error('origem e destino não podem ser a mesma conta');
+      }
+      for (const id of [entrada.origemId, entrada.destinoId]) {
+        if (!obterConta(id)) throw new Error(`conta ${id} não existe`);
+      }
+
+      const l = {
+        id: proximoId(),
+        tipo: 'transferencia',
+        valorCentavos: valor,
+        categoria: 'transferencia',
+        descricao: entrada.descricao || 'transferência',
+        data: entrada.data,
+        contaId: entrada.origemId,
+        contaDestinoId: entrada.destinoId,
+        faturaEm: entrada.faturaEm ?? null,
+        parcelaGrupo: null,
+        parcelaNum: null,
+        parcelaTotal: null,
+        criadoEm: new Date().toISOString(),
+      };
+      dados.lancamentos.push(l);
+      salvar();
+      return l.id;
+    }
+
+    function apagarId(id) {
+      const i = dados.lancamentos.findIndex((l) => String(l.id) === String(id));
+      if (i < 0) return null;
+      const [removido] = dados.lancamentos.splice(i, 1);
+      salvar();
+      return removido;
+    }
+
+    function apagarUltimo() {
+      const l = dados.lancamentos.pop();
+      if (!l) return null;
+      salvar();
+      return l;
+    }
+
+    /* Apagar uma parcela de doze deixaria onze órfãs e um total errado nos
+       meses seguintes — por isso o grupo sai junto. */
+    function apagarGrupo(grupo) {
+      const antes = dados.lancamentos.length;
+      dados.lancamentos = dados.lancamentos.filter((l) => l.parcelaGrupo !== grupo);
+      const saíram = antes - dados.lancamentos.length;
+      if (saíram) salvar();
+      return saíram;
+    }
+
+    /* ------------------------------------------------------ consultas --- */
+
+    const noIntervalo = (l, i, f) => l.data >= i && l.data <= f;
+
+    function total(tipo, i, f, categoria) {
+      return dados.lancamentos
+        .filter((l) => l.tipo === tipo && noIntervalo(l, i, f)
+          && (!categoria || l.categoria === categoria))
+        .reduce((s, l) => s + l.valorCentavos, 0);
+    }
+
+    function porCategoria(tipo, i, f) {
+      const mapa = new Map();
+      for (const l of dados.lancamentos) {
+        if (l.tipo !== tipo || !noIntervalo(l, i, f)) continue;
+        const at = mapa.get(l.categoria) || { total: 0, qtd: 0 };
+        at.total += l.valorCentavos;
+        at.qtd += 1;
+        mapa.set(l.categoria, at);
+      }
+      return [...mapa.entries()]
+        .map(([categoria, v]) => ({ categoria, ...v }))
+        .sort((a, b) => b.total - a.total);
+    }
+
+    function doIntervalo(i, f) {
+      return dados.lancamentos
+        .filter((l) => noIntervalo(l, i, f))
+        .sort((a, b) => (a.data === b.data ? b.id - a.id : b.data.localeCompare(a.data)));
+    }
+
+    /* Saldo da conta: inicial + receitas + transferências recebidas
+       − despesas − transferências enviadas.
+       Em cartão o resultado é NEGATIVO: é a dívida em aberto. Pagar a fatura é
+       uma transferência PARA o cartão, que empurra o saldo de volta a zero —
+       por isso a mesma fórmula serve para os dois casos. */
+    function saldoConta(id) {
+      const conta = obterConta(id);
+      if (!conta) throw new Error(`conta ${id} não existe`);
+
+      let saldo = conta.saldoInicialCentavos;
+      for (const l of dados.lancamentos) {
+        const daConta = String(l.contaId) === String(id);
+        const paraConta = String(l.contaDestinoId) === String(id);
+
+        if (l.tipo === 'receita' && daConta) saldo += l.valorCentavos;
+        else if (l.tipo === 'gasto' && daConta) saldo -= l.valorCentavos;
+        else if (l.tipo === 'transferencia') {
+          if (daConta) saldo -= l.valorCentavos;
+          if (paraConta) saldo += l.valorCentavos;
+        }
+      }
+      return saldo;
+    }
+
+    /* Soma das COMPRAS da fatura — o pagamento dela não entra nesta conta. */
+    function totalFatura(contaId, faturaEm) {
+      return itensFatura(contaId, faturaEm)
+        .reduce((s, l) => s + l.valorCentavos, 0);
+    }
+
+    function itensFatura(contaId, faturaEm) {
+      return dados.lancamentos
+        .filter((l) => l.tipo === 'gasto'
+          && String(l.contaId) === String(contaId)
+          && l.faturaEm === faturaEm)
+        .sort((a, b) => (a.data === b.data ? a.id - b.id : a.data.localeCompare(b.data)));
+    }
+
+    /* Uma fatura está paga quando existe transferência PARA o cartão com a
+       mesma data de vencimento — é assim que o pagamento fica amarrado à
+       fatura que ele quita, e não a um mês qualquer. */
+    function faturaPaga(contaId, faturaEm) {
+      return dados.lancamentos.some((l) => l.tipo === 'transferencia'
+        && String(l.contaDestinoId) === String(contaId)
+        && l.faturaEm === faturaEm);
+    }
+
+    function faturasEmAberto(contaId) {
+      const mapa = new Map();
+      for (const l of dados.lancamentos) {
+        if (l.tipo !== 'gasto') continue;
+        if (String(l.contaId) !== String(contaId)) continue;
+        if (!l.faturaEm) continue;
+        const at = mapa.get(l.faturaEm) || { total: 0, qtd: 0 };
+        at.total += l.valorCentavos;
+        at.qtd += 1;
+        mapa.set(l.faturaEm, at);
+      }
+      return [...mapa.entries()]
+        .filter(([faturaEm]) => !faturaPaga(contaId, faturaEm))
+        .map(([faturaEm, v]) => ({ faturaEm, ...v }))
+        .sort((a, b) => a.faturaEm.localeCompare(b.faturaEm));
+    }
+
+    /* Quita uma fatura. Pagar NÃO é despesa nova: as compras já foram lançadas
+       nas suas categorias; se o pagamento virasse gasto, contaria em dobro. */
+    function pagarFatura(cartaoId, origemId, faturaEm, data) {
+      const cartao = obterConta(cartaoId);
+      if (!cartao) throw new Error('cartão não encontrado');
+      if (cartao.tipo !== 'cartao') {
+        throw new Error(`a conta ${cartao.nome} não é um cartão de crédito`);
+      }
+      // Pagar duas vezes tiraria dinheiro da conta sem quitar nada.
+      if (faturaPaga(cartaoId, faturaEm)) {
+        throw new Error(`a fatura de ${faturaEm} já foi paga`);
+      }
+      const totalDaFatura = totalFatura(cartaoId, faturaEm);
+      if (totalDaFatura <= 0) {
+        throw new Error(`não há fatura com vencimento em ${faturaEm} para pagar`);
+      }
+
+      return transferir({
+        valorCentavos: totalDaFatura,
+        origemId,
+        destinoId: cartaoId,
+        data,
+        descricao: `pagamento da fatura de ${faturaEm}`,
+        faturaEm,
+      });
+    }
+
+    /* ----------------------------------------------------- orçamento --- */
+
+    /* A partir de quanto a pessoa precisa ser avisada. 80% é cedo o bastante
+       para dar tempo de mudar de comportamento no mês, e tarde o bastante
+       para não virar ruído todo começo de mês. */
+    const LIMIAR_ALERTA = 0.8;
+
+    function orcamentos() {
+      return [...dados.orcamentos]
+        .sort((a, b) => a.categoria.localeCompare(b.categoria, 'pt-BR'));
+    }
+
+    function definirOrcamento(categoria, limiteCentavos) {
+      const limite = Number(limiteCentavos);
+      if (!Number.isInteger(limite) || limite <= 0) {
+        throw new Error('o limite do orçamento precisa ser maior que zero');
+      }
+      const existente = dados.orcamentos.find((o) => o.categoria === categoria);
+      if (existente) existente.limiteCentavos = limite;
+      else dados.orcamentos.push({ categoria, limiteCentavos: limite });
+      salvar();
+    }
+
+    function removerOrcamento(categoria) {
+      const antes = dados.orcamentos.length;
+      dados.orcamentos = dados.orcamentos.filter((o) => o.categoria !== categoria);
+      if (dados.orcamentos.length !== antes) salvar();
+      return dados.orcamentos.length !== antes;
+    }
+
+    /* Como está cada orçamento no período. Só aparecem categorias com limite
+       definido — o resto não tem com o que comparar. Transferência nunca
+       entra: `total` filtra por tipo 'gasto'. */
+    function situacaoOrcamento(inicio, fim) {
+      return orcamentos()
+        .map((o) => {
+          const limite = o.limiteCentavos;
+          const gasto = total('gasto', inicio, fim, o.categoria);
+          const fracao = limite ? gasto / limite : 0;
+          return {
+            categoria: o.categoria,
+            limite,
+            gasto,
+            restante: limite - gasto,
+            fracao,
+            alerta: fracao >= LIMIAR_ALERTA,
+            estourou: gasto > limite,
+          };
+        })
+        .sort((a, b) => b.fracao - a.fracao);
+    }
+
+    /* ------------------------------------------------- estado / backup --- */
+
+    function estado() {
+      return dados;
+    }
+
+    function substituir(novo) {
+      dados = migrar(novo);
+      salvar();
+      return dados;
+    }
+
+    function limpar() {
+      dados = vazio();
+      salvar();
+    }
+
+    return {
+      // contas
+      contas, obterConta, criarConta, arquivarConta, resolverConta, saldoConta,
+      // lançamentos
+      registrar, transferir, obterLancamento, apagarId, apagarUltimo, apagarGrupo,
+      // consultas
+      total, porCategoria, doIntervalo,
+      // cartão
+      totalFatura, itensFatura, faturaPaga, faturasEmAberto, pagarFatura,
+      // orçamento
+      orcamentos, definirOrcamento, removerOrcamento, situacaoOrcamento,
+      // estado
+      estado, substituir, limpar,
+      // interface liga o aviso de "não consegui salvar" aqui
+      ouvintes,
+      TIPOS_CONTA,
+    };
+  }
+
+  window.criarDados = criarDados;
+  if (window.localStorage) window.Dados = criarDados(window.localStorage);
+}(typeof window === 'undefined' ? globalThis : window));

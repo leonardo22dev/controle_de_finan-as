@@ -1231,6 +1231,29 @@ def testar_categorias_de_compra() -> None:
                f"{palavra} -> {args['categoria']}")
 
 
+def testar_categorias_nao_regrediram() -> None:
+    print(NL + "[categorias que ja existiam continuam onde estavam]")
+    hoje = date(2026, 3, 12)
+
+    # Oculos de grau e despesa de SAUDE, nao de compras. Ao acrescentar
+    # eletro/movel em 'compras' eu movi 'oculos' sem querer; este teste existe
+    # para isso nao acontecer de novo em silencio.
+    esperado = {
+        "oculos": "saude", "academia": "saude", "remedio": "saude",
+        "livro": "educacao", "curso": "educacao",
+        "movel": "moradia", "moveis": "moradia",
+        "jogo": "lazer", "cinema": "lazer",
+        "netflix": "assinaturas",
+        "uber": "transporte", "mercado": "mercado", "almoco": "alimentacao",
+    }
+    for palavra, categoria in esperado.items():
+        achou = parser_local.detectar_categoria(
+            f"comprei {palavra} 450", parser_local.PALAVRAS_GASTO, "outros"
+        )
+        checar(f"{palavra} continua em {categoria}", achou == categoria,
+               f"{palavra} -> {achou}")
+
+
 def main() -> int:
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -1266,6 +1289,7 @@ def main() -> int:
     testar_comandos_na_conversa()
     testar_data_com_ano()
     testar_categorias_de_compra()
+    testar_categorias_nao_regrediram()
 
     print("\n" + "=" * 60)
     if FALHAS:

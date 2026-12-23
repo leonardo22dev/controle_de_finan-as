@@ -75,6 +75,16 @@ const PALAVRAS_GASTO = [
   ['shopping', 'compras'], ['roupa', 'compras'], ['tenis', 'compras'],
   ['sapato', 'compras'], ['camiseta', 'compras'], ['calca', 'compras'],
   ['presente', 'compras'], ['celular', 'compras'], ['notebook', 'compras'],
+  // Eletrodoméstico, móvel e eletrônico: o que a pessoa costuma parcelar.
+  // 'oculos' NÃO entra aqui — é saúde, e já está na seção certa mais abaixo.
+  ['geladeira', 'compras'], ['fogao', 'compras'], ['microondas', 'compras'],
+  ['maquina de lavar', 'compras'], ['lava loucas', 'compras'],
+  ['ar condicionado', 'compras'], ['ventilador', 'compras'],
+  ['sofa', 'compras'], ['cama', 'compras'], ['colchao', 'compras'],
+  ['mesa', 'compras'], ['cadeira', 'compras'], ['armario', 'compras'],
+  ['guarda roupa', 'compras'], ['tv', 'compras'], ['televisao', 'compras'],
+  ['monitor', 'compras'], ['fone', 'compras'], ['videogame', 'compras'],
+  ['bicicleta', 'compras'], ['perfume', 'compras'],
 
   ['supermercado', 'mercado'], ['mercado', 'mercado'], ['feira', 'mercado'],
   ['hortifruti', 'mercado'], ['atacadao', 'mercado'], ['acougue', 'mercado'],
@@ -158,6 +168,35 @@ function detectarCategoria(texto, tabela, padrao) {
   return padrao;
 }
 
+/* --------------------------------------------------- parcelas e conta */
+
+/* "12x", "12 x", "em 3 vezes", "parcelado em 10x" */
+const PADRAO_PARCELAS =
+  /(?:\bem\s+|\bparcelad[oa]\s+em\s+)?(\d{1,2})\s*(?:x\b|vezes\b)/i;
+
+/* Quantas parcelas a frase pede. 1 quando não menciona parcelamento. */
+function detectarParcelas(texto) {
+  const m = semAcento(texto).match(PADRAO_PARCELAS);
+  if (!m) return 1;
+  const n = parseInt(m[1], 10);
+  // 1x é à vista; acima de 60x não é parcelamento, é erro de digitação.
+  return n >= 2 && n <= 60 ? n : 1;
+}
+
+/* Dica de onde o dinheiro saiu: 'cartao', 'dinheiro' ou 'corrente'.
+   Devolve o TIPO de conta, não um id — quem resolve qual conta é o app, que
+   tem os dados. Sem menção nenhuma devolve null. */
+function detectarConta(texto) {
+  const t = semAcento(texto);
+
+  // Débito sai da conta, não do crédito. Checado primeiro porque
+  // "cartão de débito" contém as duas palavras.
+  if (/\bdebito\b/.test(t) || /\bpix\b/.test(t)) return 'corrente';
+  if (/\bcredito\b/.test(t) || /\bcartao\b/.test(t)) return 'cartao';
+  if (/\bdinheiro\b/.test(t) || /\bespecie\b/.test(t)) return 'dinheiro';
+  return null;
+}
+
 /* ------------------------------------------------------------------ datas */
 
 const DIAS_SEMANA = {
@@ -215,6 +254,11 @@ const GATILHOS_CONSULTA = ['quanto', 'resumo', 'relatorio', 'balanco', 'total'];
 const GATILHOS_AJUDA = ['ajuda', 'help', 'menu', 'comandos'];
 const GATILHOS_SAUDACAO = ['oi', 'ola', 'opa', 'eae', 'bom dia', 'boa tarde',
   'boa noite'];
+const GATILHOS_SALDO = ['saldo', 'saldos', 'quanto tenho', 'quanto eu tenho',
+  'minhas contas'];
+const GATILHOS_FATURA = ['fatura', 'faturas', 'cartao', 'credito',
+  'quanto devo'];
+const GATILHOS_ORCAMENTO = ['orcamento', 'orcamentos', 'limite', 'limites'];
 const GATILHOS_RECEITA = ['recebi', 'ganhei', 'entrou', 'caiu', 'vendi',
   'recebimento'];
 
@@ -235,9 +279,12 @@ function detectarPeriodo(texto) {
 }
 
 function limparDescricao(trecho) {
-  let t = trecho.replace(new RegExp(PADRAO_VALOR.source, 'gi'), ' ');
+  // "12x" e "3 vezes" saem ANTES dos valores: senão sobra um "x" solto na
+  // descrição — "geladeira 12x" viraria "geladeira x".
+  let t = trecho.replace(new RegExp(PADRAO_PARCELAS.source, 'gi'), ' ');
+  t = t.replace(new RegExp(PADRAO_VALOR.source, 'gi'), ' ');
   t = t.replace(
-    /\b(gastei|paguei|comprei|torrei|recebi|ganhei|de|no|na|em|com|reais|real|pila|conto|contos|hoje|ontem|anteontem|r\$)\b/gi,
+    /\b(gastei|paguei|comprei|torrei|recebi|ganhei|de|no|na|em|com|reais|real|pila|conto|contos|hoje|ontem|anteontem|r\$|cartao|cartão|credito|crédito|debito|débito|dinheiro|especie|espécie|pix|parcelado|parcelada|parcelas|vezes)\b/gi,
     ' ',
   );
   t = t.replace(/\s+/g, ' ').replace(/^[\s.,-]+|[\s.,-]+$/g, '');
@@ -270,6 +317,15 @@ function interpretar(mensagem, hoje) {
     return [['ajuda', { motivo: 'pedido_de_ajuda' }]];
   }
 
+  // Consultas de conta, cartão e orçamento. Só valem quando NÃO há valor na
+  // frase: senão "gastei 45 no cartão" viraria consulta de fatura em vez de
+  // registrar a compra.
+  if (!valores.length) {
+    if (temGatilho(texto, GATILHOS_SALDO)) return [['ver_saldo', {}]];
+    if (temGatilho(texto, GATILHOS_ORCAMENTO)) return [['ver_orcamento', {}]];
+    if (temGatilho(texto, GATILHOS_FATURA)) return [['ver_faturas', {}]];
+  }
+
   if (temGatilho(texto, GATILHOS_CONSULTA)
       || (texto.includes('?') && !valores.length)) {
     return [['consultar', {
@@ -297,6 +353,11 @@ function interpretar(mensagem, hoje) {
       categoria: detectarCategoria(trecho, tabela, 'outros'),
       descricao: limparDescricao(trecho),
       data: detectarData(texto, hoje),
+      // Parcelamento e conta valem para a frase inteira, não para o trecho:
+      // "geladeira 1200 em 12x no cartão" tem um trecho só, mas
+      // "mercado 50 e cinema 30 no cartão" manda os dois para o cartão.
+      parcelas: detectarParcelas(texto),
+      conta: detectarConta(texto),
     }]);
   }
 
@@ -306,5 +367,6 @@ function interpretar(mensagem, hoje) {
 window.Parser = {
   interpretar, extrairValores, detectarCategoria, detectarData,
   detectarPeriodo, dividirLancamentos, paraNumero, semAcento,
+  detectarParcelas, detectarConta,
   PALAVRAS_GASTO, PALAVRAS_RECEITA, CATEGORIAS_GASTO, ROTULOS, ICONES,
 };

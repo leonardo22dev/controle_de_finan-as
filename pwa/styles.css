@@ -26,6 +26,9 @@
   --s5: #e87ba4;  --s6: #008300;  --s7: #4a3aa7;  --s8: #e34948;
   --s-outros: #898781;
 
+  --aviso:        #8a6200;   /* atenção: orçamento perto do limite */
+  --aviso-bg:     #fff7e0;
+
   --sombra: 0 1px 2px rgb(16 24 40 / .06), 0 1px 3px rgb(16 24 40 / .10);
   --raio: 16px;
 }
@@ -43,6 +46,9 @@
 
     --marca:        #14b8a6;
     --marca-tinta:  #052e2b;
+
+    --aviso:        #f0b429;
+    --aviso-bg:     #2d2410;
 
     --receita:      #0ca30c;
     --receita-bg:   rgba(12, 163, 12, .14);
@@ -416,4 +422,245 @@ main {
   background: var(--marca);
   color: var(--marca-tinta);
   font-size: 1.05rem;
+}
+
+
+/* ==========================================================================
+   Contas, faturas e orçamento
+   ========================================================================== */
+
+/* --------------------------------------------------------------- contas */
+
+.conta-linha {
+  display: grid;
+  grid-template-columns: 1.8rem 1fr auto;
+  align-items: center;
+  gap: .6rem;
+  padding: .55rem 0;
+  border-bottom: 1px solid var(--borda);
+}
+.conta-linha:last-of-type { border-bottom: 0; }
+
+.conta-icone { font-size: 1.15rem; text-align: center; }
+.conta-nome { font-weight: 600; font-size: .95rem; }
+.conta-tipo { font-size: .75rem; color: var(--tinta-fraca); }
+
+.conta-valor {
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  white-space: nowrap;
+}
+/* Dívida de cartão não é saldo: a cor separa "tenho" de "devo" sem precisar
+   de sinal negativo, que se perde na leitura rápida. */
+.conta-valor.devendo { color: var(--despesa); }
+
+.conta-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: .6rem;
+  margin-top: .6rem;
+  padding-top: .6rem;
+  border-top: 1px solid var(--borda);
+  font-size: .8rem;
+  color: var(--tinta-2);
+}
+.conta-total strong { font-size: 1rem; font-variant-numeric: tabular-nums; }
+
+/* -------------------------------------------------------------- faturas */
+
+.fatura-linha {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: .6rem;
+  padding: .55rem 0;
+  border-bottom: 1px solid var(--borda);
+}
+.fatura-linha:last-child { border-bottom: 0; }
+
+.fatura-cartao { font-weight: 600; font-size: .95rem; }
+.fatura-venc { font-size: .75rem; color: var(--tinta-fraca); }
+.fatura-valor {
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.btn-pagar {
+  border: 1px solid var(--borda);
+  background: var(--plano);
+  color: var(--tinta);
+  border-radius: 999px;
+  padding: .3rem .7rem;
+  font: inherit;
+  font-size: .8rem;
+  font-weight: 600;
+  cursor: pointer;
+  min-height: 32px;
+}
+.btn-pagar:active { background: var(--superficie); }
+
+/* ------------------------------------------------------------ orçamento */
+
+.orc-linha { padding: .5rem 0; }
+.orc-linha + .orc-linha { border-top: 1px solid var(--borda); }
+
+.orc-topo {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: .6rem;
+  margin-bottom: .35rem;
+}
+.orc-nome { font-weight: 600; font-size: .9rem; }
+.orc-num { font-variant-numeric: tabular-nums; font-size: .85rem; white-space: nowrap; }
+.orc-de { color: var(--tinta-fraca); font-size: .78rem; }
+
+.orc-trilho {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--plano);
+  overflow: hidden;
+}
+.orc-barra {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--marca);
+}
+/* Três estados, três cores — mas o texto abaixo repete o estado por escrito,
+   então quem não distingue as cores não perde a informação. */
+.orc-barra.alerta   { background: var(--aviso); }
+.orc-barra.estourou { background: var(--despesa); }
+
+.orc-nota { margin-top: .25rem; font-size: .75rem; color: var(--tinta-fraca); }
+.orc-nota.alerta   { color: var(--aviso); font-weight: 600; }
+.orc-nota.estourou { color: var(--despesa); font-weight: 600; }
+
+/* Aviso dentro da bolha de resposta do chat. */
+.bolha .sub.alerta { color: var(--aviso); font-weight: 600; }
+
+/* ------------------------------------- marcas no item de lançamento */
+
+/* "3/12" e o nome da conta, ao lado da categoria. */
+.marca {
+  display: inline-block;
+  margin-left: .35rem;
+  padding: .05rem .35rem;
+  border: 1px solid var(--borda);
+  border-radius: 999px;
+  font-size: .68rem;
+  color: var(--tinta-2);
+  vertical-align: .05em;
+}
+
+/* ===========================================================================
+   Folha de formulário (contas, orçamento, pagamento)
+   ========================================================================== */
+
+/* Formulário é mais alto que a folha de lançamento e precisa rolar sozinho,
+   senão o botão de salvar fica fora da tela no celular. */
+.folha-alta {
+  max-height: 85vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.folha-titulo {
+  margin: 0 0 .8rem;
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+
+.form-sec {
+  margin: 1.1rem 0 .5rem;
+  font-size: .72rem;
+  text-transform: uppercase;
+  letter-spacing: .07em;
+  color: var(--tinta-fraca);
+  font-weight: 650;
+}
+
+.campo { display: block; margin-bottom: .7rem; }
+.campo > span {
+  display: block;
+  margin-bottom: .25rem;
+  font-size: .8rem;
+  color: var(--tinta-2);
+}
+.campo input,
+.campo select {
+  width: 100%;
+  box-sizing: border-box;
+  /* 16px evita o zoom automático do Safari ao focar o campo. */
+  font: inherit;
+  font-size: 16px;
+  padding: .6rem .7rem;
+  border: 1px solid var(--borda);
+  border-radius: 10px;
+  background: var(--plano);
+  color: var(--tinta);
+  min-height: 44px;
+}
+.campo input:focus-visible,
+.campo select:focus-visible {
+  outline: 2px solid var(--marca);
+  outline-offset: 1px;
+}
+
+.form-dica {
+  margin: .4rem 0 .8rem;
+  font-size: .78rem;
+  color: var(--tinta-fraca);
+  line-height: 1.45;
+}
+
+.form-erro {
+  margin: .2rem 0 .7rem;
+  padding: .5rem .65rem;
+  border-radius: 10px;
+  background: var(--despesa-bg);
+  color: var(--despesa);
+  font-size: .82rem;
+  font-weight: 600;
+}
+.form-erro[hidden] { display: none; }
+
+.btn-principal {
+  width: 100%;
+  margin-top: .3rem;
+  padding: .75rem;
+  border: 0;
+  border-radius: 12px;
+  background: var(--marca);
+  color: var(--marca-tinta);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+  min-height: 48px;
+}
+.btn-principal:active { filter: brightness(.94); }
+
+.form-conta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .6rem;
+  padding: .5rem 0;
+  border-bottom: 1px solid var(--borda);
+  font-size: .9rem;
+}
+.form-conta:last-child { border-bottom: 0; }
+
+.btn-arquivar {
+  border: 0;
+  background: none;
+  color: var(--tinta-fraca);
+  font: inherit;
+  font-size: .78rem;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: .3rem;
+  min-height: 32px;
 }
