@@ -136,11 +136,13 @@
     importar: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M4 15v5h16v-5"/>',
 
     // Painel em blocos: o Início é o resumo. Casa não, porque é `moradia`.
+    // Blocos pequenos de propósito: maiores, pesam bem mais que o vizinho da
+    // barra de navegação, `transacoes`.
     inicio:
-      '<rect x="3.5" y="3.5" width="7" height="9" rx="1.5"/>'
-      + '<rect x="13.5" y="3.5" width="7" height="5" rx="1.5"/>'
-      + '<rect x="13.5" y="11.5" width="7" height="9" rx="1.5"/>'
-      + '<rect x="3.5" y="15.5" width="7" height="5" rx="1.5"/>',
+      '<rect x="4.5" y="4.5" width="4.5" height="4.5" rx="1.2"/>'
+      + '<rect x="15" y="4.5" width="4.5" height="4.5" rx="1.2"/>'
+      + '<rect x="4.5" y="15" width="4.5" height="4.5" rx="1.2"/>'
+      + '<rect x="15" y="15" width="4.5" height="4.5" rx="1.2"/>',
 
     // Lista com marcadores.
     transacoes:

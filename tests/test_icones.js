@@ -189,6 +189,32 @@ for (const n of TODOS) {
     `${n}: ${juntas.join('; ')}`);
 }
 
+// `coladas` não enxerga <rect>. Entre dois deles vale o mesmo vão: 4 unidades
+// entre centros de traço, na horizontal ou na vertical.
+function rectsColados(marcacao) {
+  const rects = [...marcacao.matchAll(/<rect[^>]*>/g)].map(([tag]) => {
+    const [x, y, w, h] = ['x', 'y', 'width', 'height']
+      .map((a) => Number(tag.match(new RegExp(`\\s${a}="([^"]+)"`))[1]));
+    return { x, y, x2: x + w, y2: y + h };
+  });
+  const pares = [];
+  rects.forEach((a, i) => rects.slice(i + 1).forEach((b) => {
+    const vao = Math.max(b.x - a.x2, a.x - b.x2, b.y - a.y2, a.y - b.y2);
+    if (vao < 3.99) pares.push(`(${a.x},${a.y}) e (${b.x},${b.y}): ${vao}`);
+  }));
+  return pares;
+}
+const r = (x, y) => `<rect x="${x}" y="${y}" width="7" height="5"/>`;
+checar('guarda pega rects lado a lado a 3', rectsColados(r(3, 3) + r(13, 3)).length === 1);
+checar('guarda pega rects empilhados a 3', rectsColados(r(3, 3) + r(3, 11)).length === 1);
+checar('guarda aceita rects a 4', rectsColados(r(3, 3) + r(14, 3) + r(3, 12)).length === 0);
+// Sem isto a guarda passaria de graça se o desenho deixasse de usar <rect>.
+checar('inicio tem blocos para medir', (I.svg('inicio').match(/<rect/g) || []).length >= 2);
+for (const n of TODOS) {
+  const juntos = rectsColados(I.svg(n));
+  checar(`${n} nao tem rects colados`, juntos.length === 0, `${n}: ${juntos.join('; ')}`);
+}
+
 // Toda categoria que o app conhece tem ícone — senão a linha fica com buraco.
 checar('cobre CATEGORIAS_GASTO do parser',
   P.CATEGORIAS_GASTO.every((c) => I.tem(c)),
