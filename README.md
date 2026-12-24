@@ -81,14 +81,21 @@ Rodam sem chave de API e sem internet:
 O lado do app (JS) roda em node, sem navegador:
 
 ```powershell
+node tests\dom-falso.test.js   # o DOM de mentira que sustenta os testes de toque
 node tests\test_pwa.js         # regras de fatura e parcela + interpretador
 node tests\test_pwa_dados.js   # armazenamento, contas, cartão, orçamento
 node tests\test_pwa_shell.js   # amarração entre app.js, index.html e CSS
-node tests\test_pwa_fluxo.js   # fluxo real: frase digitada -> lançamento
+node tests\test_pwa_fluxo.js   # fluxo real: toque e frase -> lançamento
 ```
 
-São **609 checagens** no total — 382 em Python, 227 em JS. Todas rodam offline,
+São **712 checagens** no total — 382 em Python, 330 em JS. Todas rodam offline,
 sem chave de API.
+
+`test_pwa_fluxo.js` carrega o `app.js` e o `index.html` **de verdade** num DOM
+de mentira que recebe clique, e dispara o `DOMContentLoaded`. Então o que ele
+testa é o caminho que o dedo percorre: tocar na categoria, apertar as teclas,
+ver o visor mudar, tocar em Lançar. Testar só as camadas de baixo deixaria
+passar erro de amarração — e deixou, duas vezes, até este arranjo existir.
 
 ---
 
@@ -217,13 +224,34 @@ nenhum**. Os dados ficam no próprio aparelho (`localStorage`).
 O app tem **contas, cartão de crédito com fatura, parcelamento e orçamento** —
 as mesmas regras do núcleo Python (ver "As duas metades", abaixo).
 
+### Dois jeitos de lançar
+
+| | |
+|---|---|
+| **Grade** | toca na categoria, digita o valor no teclado, Lançar. Dois toques e os dígitos. |
+| **Frase** | `comprei geladeira 2400 em 12x no cartão` — parcelas, cartão, data, receita e consulta. |
+
+A grade mostra as 11 categorias, nenhuma escondida, e se **reordena pelo que a
+pessoa mais usa nos últimos 90 dias**. A ordem é calculada quando a folha abre e
+em nenhum outro lugar: reordenar com a folha aberta moveria o alvo embaixo do
+dedo de quem já decorou onde fica "Mercado".
+
+O valor entra **da direita para a esquerda, em centavos**, como maquininha de
+cartão: teclar `4 5 9 0` mostra `R$ 45,90`. Não existe tecla de vírgula, e com
+isso some o erro mais comum em campo de dinheiro — não saber onde ela vai.
+*Lançar* só destrava acima de zero.
+
+Se houver conta cadastrada, aparece uma fileira para escolher de onde saiu, já
+na última usada. Sem conta nenhuma, a fileira some. O padrão nunca é o cartão:
+pré-selecioná-lo jogaria gasto na fatura de quem só tocou na categoria.
+
 Duas telas + folhas:
 
 | | |
 |---|---|
 | **Início** | saldo do mês, contas e cartões, faturas em aberto, orçamento, composição por categoria, últimos lançamentos |
 | **Transações** | tudo do mês agrupado por dia, com marca de parcela (3/12) e conta; tocar num item apaga (com confirmação) |
-| **Folha (+)** | entrada em linguagem natural — a mesma do bot, com atalhos sugeridos |
+| **Folha (+)** | grade de categorias + teclado, e o campo de frase logo abaixo |
 | **⋯ → Contas e cartões** | criar conta corrente, dinheiro, poupança ou cartão (com fechamento e vencimento); arquivar |
 | **⋯ → Orçamentos** | limite por categoria, com aviso em 80% e no estouro |
 
@@ -330,6 +358,7 @@ somem.
 | | bot (Python) | app (PWA) |
 |---|---|---|
 | Contas, cartão, fatura, parcelas, orçamento | sim | sim |
+| Grade de categorias com teclado | não | **sim** |
 | Contas fixas (aluguel todo dia 5) | sim | **não** |
 | Corrigir lançamento (`/corrigir`) | sim | não (só apagar) |
 | Transferência entre contas | sim | só o pagamento de fatura |
