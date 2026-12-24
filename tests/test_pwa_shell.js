@@ -443,6 +443,34 @@ function testarInicio() {
     /flex-wrap:\s*wrap/.test(regra('.conta-total')));
 }
 
+function testarListaDeLancamentos() {
+  grupo('lista de lancamentos');
+  const limpo = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  /* Todo valor que `prop` recebe em qualquer regra que mire a classe, inclusive
+     por seletor mais especifico (".lanc-cat .marca") ou dentro de @media. */
+  const valores = (classe, prop) => {
+    const mira = new RegExp(`\\.${classe}(?![\\w-])[^\\s>+~]*$`);
+    return [...limpo.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(([, s]) => s.split(',').some((x) => mira.test(x.trim())))
+      .flatMap(([, , corpo]) => corpo.split(';'))
+      .map((d) => d.split(':').map((x) => x.trim()))
+      .filter(([nome]) => nome === prop)
+      .map(([, valor]) => valor.replace(/\s+/g, ''));
+  };
+  const sempre = (classe, prop, teste) => {
+    const v = valores(classe, prop);
+    checar(`.${classe}: ${prop}`, v.length > 0 && v.every((x) => teste.test(x)),
+      JSON.stringify(v));
+  };
+  // Os quatro juntos: nowrap sozinho alarga a linha e empurra o valor para fora.
+  sempre('marca', 'white-space', /^nowrap$/);
+  sempre('marca', 'max-width', /^100%$/);
+  sempre('marca', 'overflow', /^hidden$/);
+  sempre('marca', 'text-overflow', /^ellipsis$/);
+  // E so ha o que cortar se a coluna do texto puder encolher abaixo do chip.
+  sempre('lanc', 'grid-template-columns', /minmax\(0(px)?,1fr\)/);
+}
+
 function testarSemResiduo() {
   grupo('nada do modelo antigo ficou para trás');
 
@@ -562,6 +590,7 @@ function main() {
   testarSistemaVisual();
   testarFonteECromo();
   testarInicio();
+  testarListaDeLancamentos();
   testarSemResiduo();
   testarFolhaConfianca();
 

@@ -362,7 +362,7 @@ main {
 
 .lanc {
   display: grid;
-  grid-template-columns: 2.25rem 1fr auto;
+  grid-template-columns: 2.25rem minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--e2);
   padding: var(--e3) 0;

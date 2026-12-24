@@ -846,13 +846,13 @@ function testarTransacoesConfianca() {
 
   const html = a.dom.porId('transacoes-conteudo').innerHTML;
   checar('transacoes sem emoji', !/\p{Extended_Pictographic}/u.test(html), html.slice(0, 90));
-  checar('gasto tem icone', html.includes('<svg'));
   // Receita e transferência são os dois casos que o mapa de 13 não cobria.
   // O desenho é comparado INTEIRO e dentro da linha dele: os primeiros 40
   // caracteres são o cabeçalho <svg>, igual em todos os ícones.
   const linhas = html.split('class="lanc"').slice(1);
   const linhaDe = (desc) =>
     linhas.find((l) => l.includes(`class="lanc-desc">${desc}<`)) || '';
+  checar('gasto tem icone', linhaDe('feira').includes(a.Icones.svg('mercado')));
   checar('receita tem icone proprio',
     linhaDe('salario').includes(a.Icones.svg('salario')));
   const transf = linhas.find((l) => l.includes('Transferência')) || '';
@@ -860,26 +860,19 @@ function testarTransacoesConfianca() {
     transf.includes(a.Icones.svg('transferencia')));
 
   // O cabeçalho de dia só existe nesta tela: um por dia, antes dos itens dele.
-  const ontem = new Date(); ontem.setDate(ontem.getDate() - 1);
+  // Dias 1 e 2 do mês corrente estão sempre no mês visível, seja hoje qual for.
   const b = carregarApp();
-  for (const [descricao, data] of [['um', b.isoHoje()], ['dois', b.iso(ontem)],
-    ['tres', b.iso(ontem)]]) {
-    b.D.registrar({ tipo: 'gasto', valorCentavos: 100, categoria: 'mercado', descricao, data });
+  const mes = b.isoHoje().slice(0, 8);
+  for (const [descricao, dia] of [['um', '02'], ['dois', '01'], ['tres', '01']]) {
+    b.D.registrar({ tipo: 'gasto', valorCentavos: 100, categoria: 'mercado',
+      descricao, data: mes + dia });
   }
-  // No dia 1º "ontem" é do mês anterior e não aparece no mês visível.
-  if (b.iso(ontem).slice(0, 7) === b.isoHoje().slice(0, 7)) {
-    b.renderizar();
-    const roteiro = b.dom.porId('transacoes-conteudo').innerHTML
-      .match(/class="dia-rotulo">[^<]*|class="lanc"/g)
-      .map((t) => (t === 'class="lanc"' ? 'item' : t.split('>')[1]));
-    checar('um cabecalho por dia, antes dos itens dele',
-      roteiro.join() === 'Hoje,item,Ontem,item,item', roteiro.join());
-  }
-
-  // Marca de conta não parte no meio (a 320px "Mastercard Internacional" partia).
-  const css = fs.readFileSync(path.join(PWA, 'styles.css'), 'utf8');
-  const marca = (css.match(/^\.marca \{[^}]*\}/m) || [''])[0];
-  checar('marca fica numa linha so', /white-space:\s*nowrap/.test(marca), marca);
+  b.renderizar();
+  const tela = b.dom.porId('transacoes-conteudo').innerHTML;
+  const roteiro = (tela.match(/class="dia-rotulo">[^<]*|class="lanc"/g) || [])
+    .map((t) => (t === 'class="lanc"' ? 'item' : 'dia'));
+  checar('um cabecalho por dia, antes dos itens dele',
+    roteiro.join() === 'dia,item,dia,item,item', roteiro.join());
 }
 
 // ---------------------------------------------------------------------------
