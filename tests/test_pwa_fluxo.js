@@ -9,7 +9,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { criarDomFalso, montarArvore } = require('./dom-falso');
+const { criarDomFalso } = require('./dom-falso');
 
 const PWA = path.join(__dirname, '..', 'pwa');
 
@@ -43,7 +43,7 @@ function carregarApp() {
      sendo testado é a amarração real entre o HTML publicado e o JS. */
   const html = fs.readFileSync(path.join(PWA, 'index.html'), 'utf8');
   const corpo = html.slice(html.indexOf('<body>') + 6, html.indexOf('</body>'));
-  montarArvore(corpo, dom.raiz);
+  dom.montarArvore(corpo, dom.raiz);
 
   const ouvintesJanela = {};
   const janela = {
@@ -410,6 +410,92 @@ function testarLancarPelaGradeNaTela() {
 }
 
 
+function testarAchadosDaRevisao() {
+  grupo('achados da revisao final');
+
+  /* 1. Id de conta e RECICLADO depois de "Apagar tudo" (proximoId e max+1).
+     A conta lembrada validava so existencia e "arquivada", nao identidade —
+     entao o id 1 lembrado voltava apontando para outra conta, e se essa outra
+     fosse o cartao, o gasto entrava na fatura sem ninguem pedir. */
+  const a = carregarApp();
+  const n1 = a.D.criarConta({ nome: 'Nubank', tipo: 'corrente' });
+  a.lembrarConta(n1);
+  checar('lembrou a conta', a.contaLembrada() === n1, String(a.contaLembrada()));
+
+  a.D.limpar();                                   // menu -> Apagar tudo
+  const visa = a.D.criarConta({ nome: 'Visa', tipo: 'cartao',
+    diaFechamento: 10, diaVencimento: 17 });
+  const itau = a.D.criarConta({ nome: 'Itau', tipo: 'corrente' });
+  checar('o id foi mesmo reciclado', visa === n1, `${visa} vs ${n1}`);
+  checar('conta reciclada nao continua sendo a lembrada',
+    a.contaLembrada() === null, String(a.contaLembrada()));
+
+  a.abrirFolha();
+  a.dom.clicar('tile-mercado');
+  checar('o cartao nao vem marcado depois de apagar tudo',
+    !a.dom.porId('chip-conta-' + visa).classList.contains('ativo'));
+  checar('a conta comum e que vem marcada',
+    a.dom.porId('chip-conta-' + itau).classList.contains('ativo'));
+
+  /* Importar backup de outro aparelho tem o mesmo risco: la o id 1 pode ser
+     outra conta. */
+  const b = carregarApp();
+  const b1 = b.D.criarConta({ nome: 'Nubank', tipo: 'corrente' });
+  b.lembrarConta(b1);
+  b.D.substituir({ versao: 2, contas: [{ id: b1, nome: 'Cartao de Outro',
+    tipo: 'cartao', saldoInicialCentavos: 0, diaFechamento: 10,
+    diaVencimento: 17, arquivada: false }], lancamentos: [], orcamentos: [] });
+  checar('backup importado nao herda a conta lembrada',
+    b.contaLembrada() === null, String(b.contaLembrada()));
+
+  /* 2. A confirmacao precisa ficar visivel. `bolha()` rola a caixa, mas se
+     rolar enquanto o passo esta escondido o navegador nao calcula altura e a
+     rolagem nao acontece — a partir do 4o lancamento seguido a confirmacao
+     nova fica abaixo da area visivel. */
+  const c = carregarApp();
+  c.D.criarConta({ nome: 'Nubank', tipo: 'corrente' });
+  c.abrirFolha();
+  c.dom.clicar('tile-mercado');
+  for (const d of ['5', '0', '0']) c.dom.clicar('tecla-' + d);
+  c.dom.clicar('btn-lancar');
+  const resposta = c.dom.porId('folha-resposta');
+  checar('a caixa de resposta tem conteudo', resposta.scrollHeight > 0,
+    String(resposta.scrollHeight));
+  checar('rolou ate a bolha nova', resposta.scrollTop === resposta.scrollHeight,
+    `${resposta.scrollTop}/${resposta.scrollHeight}`);
+
+  /* 5. Trocar de passo esconde a subarvore que tinha o foco: quem usa teclado
+     teria de tabular o documento inteiro de novo. E abrir a folha deixava o
+     foco fora de um role="dialog" aria-modal="true". */
+  const f = carregarApp();
+  f.abrirFolha();
+  checar('abrir a folha poe o foco dentro dela', f.dom.focado() !== null,
+    'o foco ficou no body, fora do dialogo');
+  f.dom.clicar('tile-mercado');
+  checar('ir para o valor mantem foco alcancavel', f.dom.focado() !== null,
+    'o foco se perdeu ao trocar de passo');
+  f.dom.clicar('btn-voltar');
+  checar('voltar mantem foco alcancavel', f.dom.focado() !== null,
+    'o foco se perdeu ao voltar');
+
+  /* 6. aria-live e aria-label no mesmo no: o rotulo substitui o conteudo no
+     nome acessivel, e varios leitores anunciam "Valor do gasto" a cada tecla
+     em vez do valor. */
+  const g = carregarApp();
+  g.abrirFolha();
+  g.dom.clicar('tile-mercado');
+  const visor = g.dom.porId('valor-visor');
+  checar('o visor continua sendo regiao viva',
+    visor.getAttribute('aria-live') === 'polite',
+    String(visor.getAttribute('aria-live')));
+  checar('o visor nao tem aria-label competindo com o conteudo',
+    visor.getAttribute('aria-label') === null,
+    String(visor.getAttribute('aria-label')));
+  checar('existe rotulo do valor fora da regiao viva',
+    g.dom.porId('valor-rotulo') !== null);
+}
+
+
 function testarGastoSimples() {
   grupo('digitar um gasto');
   const { processar, D } = carregarApp();
@@ -573,6 +659,7 @@ function main() {
   testarFileiraDeContas();
   testarLancarRapido();
   testarLancarPelaGradeNaTela();
+  testarAchadosDaRevisao();
   testarGastoSimples();
   testarCartaoSemConta();
   testarParcelamentoNoCartao();

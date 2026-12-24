@@ -27,7 +27,7 @@ function escaparTexto(s) {
 
 /* ------------------------------------------------------------- elemento */
 
-function criarElemento(tag, atributos) {
+function criarElemento(tag, atributos, dono) {
   const attrs = atributos || {};
   const el = {
     tagName: String(tag).toUpperCase(),
@@ -36,7 +36,6 @@ function criarElemento(tag, atributos) {
     filhos: [],
     pai: null,
     style: {},
-    hidden: 'hidden' in attrs,
     disabled: 'disabled' in attrs,
     value: attrs.value === undefined ? '' : attrs.value,
     _classes: new Set(),
@@ -55,6 +54,21 @@ function criarElemento(tag, atributos) {
   if (attrs.class) {
     for (const c of String(attrs.class).split(/\s+/)) if (c) el._classes.add(c);
   }
+
+  let escondido = 'hidden' in attrs;
+  Object.defineProperty(el, 'hidden', {
+    get: () => escondido,
+    set: (v) => {
+      escondido = !!v;
+      // No navegador, elemento em subárvore escondida perde o foco e ele volta
+      // para o <body>. Sem isso, um teste de foco passaria achando que o foco
+      // continua num botão que ninguém mais alcança.
+      if (escondido && dono && dono._focado && contem(el, dono._focado)) {
+        dono._focado = null;
+      }
+    },
+    configurable: true,
+  });
 
   el.classList = {
     contains: (c) => el._classes.has(c),
@@ -92,23 +106,37 @@ function criarElemento(tag, atributos) {
       el._html = String(v);
       el._texto = '';
       el.filhos = [];
-      montarArvore(el._html, el);
+      montarArvore(el._html, el, dono);
     },
   });
 
+  /* Guarda os atributos crus, para `getAttribute` devolver qualquer um — os
+     consertos de acessibilidade se verificam lendo aria-*, que nunca virou
+     propriedade do elemento. */
+  el.atributos = { ...attrs };
+
   el.setAttribute = (nome, valor) => {
+    el.atributos[nome] = String(valor);
     if (nome === 'hidden') el.hidden = true;
     else if (nome === 'disabled') el.disabled = true;
     else if (nome.startsWith('data-')) {
       const n = nome.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
       el.dataset[n] = valor;
-    } else el[nome] = valor;
+    } else if (nome === 'class') el.className = valor;
+    else if (nome === 'id') el.id = valor;
   };
+
   el.removeAttribute = (nome) => {
+    delete el.atributos[nome];
     if (nome === 'hidden') el.hidden = false;
     else if (nome === 'disabled') el.disabled = false;
   };
-  el.getAttribute = (nome) => (nome === 'id' ? el.id : el[nome]);
+
+  el.getAttribute = (nome) => {
+    if (nome === 'id') return el.id || null;
+    if (nome === 'class') return el.className || null;
+    return nome in el.atributos ? el.atributos[nome] : null;
+  };
 
   el.appendChild = (filho) => {
     filho.pai = el;
@@ -120,9 +148,21 @@ function criarElemento(tag, atributos) {
     (el._ouvintes[tipo] = el._ouvintes[tipo] || []).push(fn);
   };
 
-  el.focus = () => {};
+  el.focus = () => {
+    if (dono) dono._focado = el;
+  };
+
   el.scrollTop = 0;
-  el.scrollHeight = 0;
+
+  /* O navegador não calcula caixa dentro de subárvore escondida, então
+     scrollHeight é 0 ali. É o único fato de layout que este utilitário modela,
+     porque é de onde vem o bug que ele precisa detectar: rolar a resposta
+     ENQUANTO o passo está escondido não rola nada. A altura visível é um
+     valor sintético proporcional aos filhos — só o zero/não-zero importa. */
+  Object.defineProperty(el, 'scrollHeight', {
+    get: () => (visivel(el) ? el.filhos.length * 40 : 0),
+    configurable: true,
+  });
 
   el.closest = (seletor) => {
     let atual = el;
@@ -169,6 +209,25 @@ function criarElemento(tag, atributos) {
   };
 
   return el;
+}
+
+/* Um elemento está visível quando nem ele nem nenhum ancestral está escondido. */
+function visivel(el) {
+  let atual = el;
+  while (atual) {
+    if (atual.hidden) return false;
+    atual = atual.pai;
+  }
+  return true;
+}
+
+function contem(pai, candidato) {
+  let atual = candidato;
+  while (atual) {
+    if (atual === pai) return true;
+    atual = atual.pai;
+  }
+  return false;
 }
 
 /* ------------------------------------------------------------- seletores */
@@ -237,7 +296,8 @@ function lerAtributos(texto) {
    Não é um analisador completo: reconhece etiqueta de abertura com atributos,
    fechamento e elemento vazio. É o suficiente para o HTML que o app gera, que
    é sempre escrito por ele mesmo — não vem de fora. */
-function montarArvore(html, pai) {
+function montarArvore(html, pai, dono) {
+  const donoEfetivo = dono || pai._dono || null;
   const pilha = [pai];
   let m;
   ETIQUETA.lastIndex = 0;
@@ -259,7 +319,8 @@ function montarArvore(html, pai) {
       continue;
     }
 
-    const el = criarElemento(tag, lerAtributos(attrsTexto));
+    const el = criarElemento(tag, lerAtributos(attrsTexto), donoEfetivo);
+    el._dono = donoEfetivo;
     pilha[pilha.length - 1].appendChild(el);
 
     if (!autoFecha && !VAZIOS.has(tag.toLowerCase())) pilha.push(el);
@@ -277,7 +338,9 @@ function montarArvore(html, pai) {
 /* ------------------------------------------------------------- a fábrica */
 
 function criarDomFalso() {
-  const raiz = criarElemento('body', {});
+  const instancia = { _focado: null };
+  const raiz = criarElemento('body', {}, instancia);
+  raiz._dono = instancia;
 
   const document = {
     createElement: (tag) => criarElemento(tag, {}),
@@ -305,7 +368,18 @@ function criarDomFalso() {
     return el;
   };
 
-  return { document, raiz, porId, clicar, digitar, montarArvore };
+  Object.assign(instancia, {
+    document,
+    raiz,
+    porId,
+    clicar,
+    digitar,
+    /* Quem está com o foco agora, ou null (equivalente ao <body>). */
+    focado: () => instancia._focado,
+    montarArvore: (html, pai) => montarArvore(html, pai || raiz, instancia),
+  });
+
+  return instancia;
 }
 
 module.exports = { criarDomFalso, montarArvore, criarElemento, escaparTexto };

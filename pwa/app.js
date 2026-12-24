@@ -495,6 +495,17 @@ function lancarPelaGrade() {
   mesVisivel = { ano: agora.getFullYear(), mes: agora.getMonth() };
   renderizar();
   irParaPasso('grade');
+
+  /* A rolagem vem DEPOIS de voltar ao passo 1, não dentro de `bolha()`: o
+     navegador não calcula altura de subárvore escondida, então rolar enquanto
+     o passo estava escondido não rolava nada — e a partir do 4º lançamento
+     seguido a confirmação nova ficava abaixo da área visível. */
+  rolarResposta();
+}
+
+function rolarResposta() {
+  const caixa = $('#folha-resposta');
+  caixa.scrollTop = caixa.scrollHeight;
 }
 
 /* Aviso de orçamento junto da confirmação: é o momento em que a informação
@@ -729,33 +740,62 @@ function irParaPasso(qual, categoria) {
   $('#passo-grade').hidden = !naGrade;
   $('#passo-valor').hidden = naGrade;
   categoriaEscolhida = naGrade ? null : categoria;
+  // Valor também zera aqui: deixar o par de globais meio-sujo é convite a um
+  // gasto gravado com o valor antigo se alguém chamar o lançamento de outro
+  // lugar.
+  if (naGrade) valorAtual = 0;
   if (!naGrade) renderPassoValor(categoria);
+  moverFocoParaOPasso(naGrade);
+}
+
+/* Esconder a subárvore que tinha o foco faz o navegador devolvê-lo ao <body>:
+   quem usa teclado ou varredura teria de tabular o documento inteiro de novo a
+   cada troca de passo. Focamos um botão — nunca um campo de texto, que abriria
+   o teclado do sistema por cima da grade. */
+function moverFocoParaOPasso(naGrade) {
+  if ($('#folha').hidden) return;          // folha fechando: não há onde focar
+  const alvo = naGrade
+    ? $('#grade-categorias').querySelector('.tile-cat')
+    : $('#btn-voltar');
+  if (alvo) alvo.focus();
 }
 
 /* Conta usada no lançamento rápido da vez anterior. Lembrar poupa um toque
    em quem usa sempre a mesma conta, que é a maioria. */
 const CHAVE_ULTIMA_CONTA = 'financebot.ultima-conta';
 
+/* Guarda id E nome. Só o id não basta: `proximoId()` é `max(ids)+1`, então
+   "Apagar tudo" ou importar um backup de outro aparelho RECICLA ids — e o id 1
+   lembrado voltaria apontando para outra conta. Se essa outra fosse o cartão,
+   o gasto entraria na fatura sem ninguém pedir, que é o anti-objetivo "gravar
+   na conta errada em silêncio". O nome é o que prova a identidade. */
 function contaLembrada() {
   try {
     const bruto = localStorage.getItem(CHAVE_ULTIMA_CONTA);
     if (!bruto) return null;
-    const conta = D.obterConta(Number(bruto));
-    // Conta apagada ou arquivada não pode continuar sendo a lembrada: a
-    // fileira apontaria para algo que não está mais lá.
-    if (!conta || conta.arquivada) {
+
+    const guardado = JSON.parse(bruto);
+    const conta = D.obterConta(guardado && guardado.id);
+
+    // Apagada, arquivada, ou o id foi reciclado por outra conta.
+    if (!conta || conta.arquivada || conta.nome !== guardado.nome) {
       localStorage.removeItem(CHAVE_ULTIMA_CONTA);
       return null;
     }
     return conta.id;
   } catch (e) {
-    return null;                       // modo privado: segue sem lembrar
+    // Modo privado, ou o formato antigo (só o número): segue sem lembrar.
+    try { localStorage.removeItem(CHAVE_ULTIMA_CONTA); } catch (e2) { /* ok */ }
+    return null;
   }
 }
 
 function lembrarConta(id) {
   try {
-    localStorage.setItem(CHAVE_ULTIMA_CONTA, String(id));
+    const conta = D.obterConta(id);
+    if (!conta) return;
+    localStorage.setItem(CHAVE_ULTIMA_CONTA,
+      JSON.stringify({ id: conta.id, nome: conta.nome }));
   } catch (e) {
     /* armazenamento recusou; lembrar é conveniência, não requisito */
   }
@@ -817,8 +857,8 @@ function renderPassoValor(categoria) {
       </span>
     </div>
     ${fileira}
-    <div class="valor-visor" id="valor-visor" aria-live="polite"
-         aria-label="Valor do gasto">${brl(0)}</div>
+    <div class="valor-rotulo" id="valor-rotulo">Valor</div>
+    <div class="valor-visor" id="valor-visor" aria-live="polite">${brl(0)}</div>
     <div class="teclado" id="teclado" role="group" aria-label="Teclado numérico">
       ${teclas}
     </div>

@@ -151,6 +151,38 @@ function testarClassesTemEstilo() {
   }
 }
 
+function testarAchadosDaRevisao() {
+  grupo('achados da revisão final (CSS)');
+
+  /* 3. A folha do + cresceu ~300px com a grade e o teclado. Sem altura máxima
+     nem rolagem, o excedente sai pela borda de cima num aparelho pequeno e o
+     botão Lançar fica inalcançável. A folha irmã já tem o padrão certo. */
+  checar('a folha do + tem altura máxima',
+    /\.folha\s*\{[^}]*max-height/.test(css));
+  checar('e rola por dentro',
+    /\.folha\s*\{[^}]*overflow-y:\s*auto/.test(css));
+
+  /* 4. O chip de conta decide para onde o dinheiro vai; 36px está abaixo do
+     piso de 44px que as restrições globais do plano fixaram. */
+  const chip = css.match(/\.chip-conta\s*\{[^}]*min-height:\s*(\d+)px/);
+  checar('chip de conta respeita o piso de 44px',
+    chip !== null && Number(chip[1]) >= 44,
+    chip ? chip[1] + 'px' : 'sem min-height');
+
+  // E a marcação do chip não pode depender só de cor.
+  checar('chip marcado se distingue sem depender da cor',
+    /\.chip-conta\.ativo\s*\{[^}]*(font-weight|box-shadow|outline)/.test(css));
+
+  // Todo alvo de toque novo cumpre o piso.
+  for (const [classe, piso] of [['.tile-cat', 44], ['.tecla', 44],
+    ['.btn-voltar', 44], ['.chip-conta', 44]]) {
+    const m = css.match(new RegExp('\\' + classe + '\\s*\\{[^}]*min-height:\\s*(\\d+)px'));
+    checar(`${classe} tem ao menos ${piso}px`,
+      m !== null && Number(m[1]) >= piso, m ? m[1] + 'px' : 'sem min-height');
+  }
+}
+
+
 function testarTema() {
   grupo('tema');
 
@@ -192,6 +224,7 @@ function main() {
   testarContainers();
   testarScripts();
   testarClassesTemEstilo();
+  testarAchadosDaRevisao();
   testarTema();
   testarSemResiduo();
 
