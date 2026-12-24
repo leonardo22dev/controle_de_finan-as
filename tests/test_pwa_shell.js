@@ -332,7 +332,21 @@ function testarFonteECromo() {
   checar('font-display: swap', /font-display:\s*swap/.test(css));
 
   // Foco de revisão 4
+  const faces = css.match(/@font-face\s*\{[^}]*\}/g) || [];
   for (const p of ['400', '600', '700', '800']) {
+    // URL, peso, formato e swap conferidos no mesmo bloco: com um deles errado
+    // o navegador troca de peso ou fabrica o negrito, sem avisar. Procura por
+    // peso OU por arquivo, para o bloco defeituoso aparecer na mensagem.
+    const url = new RegExp(`url\\(\\s*["']?\\./fontes/plus-jakarta-sans-${p}\\.woff2["']?\\s*\\)`);
+    const peso = new RegExp(`font-weight:\\s*${p}\\s*;`);
+    const doPeso = faces.filter((b) => peso.test(b)
+      || b.includes(`plus-jakarta-sans-${p}.`));
+    checar(`@font-face do peso ${p} amarra peso, arquivo, formato e swap`,
+      doPeso.length === 1 && url.test(doPeso[0]) && peso.test(doPeso[0])
+      && /format\(\s*["']woff2["']\s*\)/.test(doPeso[0])
+      && /font-display:\s*swap\s*;/.test(doPeso[0]),
+      '\n' + (doPeso.join('\n') || `nenhum @font-face para o peso ${p}`));
+
     checar(`sw cacheia o peso ${p}`, sw.includes(`./fontes/plus-jakarta-sans-${p}.woff2`));
     // Os bytes "wOF2" no começo: página de erro salva com o nome certo passaria.
     const arquivo = path.join(PWA, 'fontes', `plus-jakarta-sans-${p}.woff2`);
