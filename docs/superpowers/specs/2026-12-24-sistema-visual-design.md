@@ -313,3 +313,14 @@ Cada fatia sobe a versão do `sw.js` e é publicável sozinha.
 Nome exato dos tokens de sombra, o desenho de cada um dos 13 ícones dentro da
 caixa de 24 e traço 1,9, a curva das transições, e se o painel escuro do valor
 usa `--escuro` fixo ou acompanha o tema.
+
+## O que mudou na execução (2026-12-24)
+
+O corpo acima é o texto aprovado e não foi retocado. O app entregue diverge dele
+em três pontos:
+
+| a spec dizia | o que foi entregue | por quê |
+|---|---|---|
+| 24 ícones | 31 | O cromo (fatia 5) não fechava com 24. Faltavam avançar, o `+` de novo lançamento, Orçamentos, Exportar, Importar e os dois itens da navegação. Os sete novos seguem o mesmo contrato dos outros (caixa 24, traço 1,9, `currentColor`, `aria-hidden`) e passam pelas mesmas guardas geométricas. |
+| no escuro, `--marca` `#60a5fa` e `--marca-forte` `#93c5fd` | `--marca` `#93c5fd` e `--marca-forte` `#bfdbfe` | Com o valor escrito, o acento ficava a 1,43:1 da primeira categoria do gráfico no escuro (`--s1`, `#3987e5`): o "azul que significa duas coisas" que a própria spec proíbe. Os dois tokens subiram um degrau (o acento passa a 2,02:1). O princípio venceu o hex. |
+| cerca de 100KB de `woff2` | 47,0 KB (48.144 bytes) | Divergência a favor: a estimativa era conservadora. São os mesmos quatro pesos, no subconjunto latino. |

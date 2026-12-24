@@ -216,7 +216,9 @@ de verdade, incluindo a idempotência do webhook.
 
 ## App no celular (PWA) — `pwa/`
 
-<img src="pwa/preview.png" width="300" alt="Tela inicial do app no tema claro: cartões brancos sobre fundo cinza-azulado com o saldo do mês, receitas e despesas, barra de composição e categorias ranqueadas; botão azul de novo lançamento entre as abas Início e Transações">
+<img src="pwa/preview.png" width="260" alt="Tela inicial do app no tema claro: cartões brancos sobre fundo cinza-azulado com o saldo do mês, receitas e despesas, barra de composição e categorias ranqueadas; botão azul de novo lançamento entre as abas Início e Transações">
+<img src="pwa/preview-grade.png" width="260" alt="Folha de novo lançamento aberta sobre a tela inicial: grade com as onze categorias, cada uma com ícone de traço e nome, e o campo para escrever o lançamento em frase">
+<img src="pwa/preview-valor.png" width="260" alt="Passo do valor para Mercado: painel azul quase preto mostrando R$ 45,90 em branco, teclado numérico e o botão azul Lançar">
 
 Uma segunda interface, **independente do bot**: roda no Android e no iPhone,
 instala na tela inicial com ícone, funciona offline e **não usa servidor
@@ -263,7 +265,8 @@ O seletor de mês no topo vale para as duas telas.
 A direção é contraste alto, azul como acento e um painel escuro que aparece num
 lugar só: o valor sendo digitado no teclado. O app segue o tema claro ou escuro
 do sistema. O porquê de cada escolha está na
-[spec](docs/superpowers/specs/2026-12-24-sistema-visual-design.md).
+[spec](docs/superpowers/specs/2026-12-24-sistema-visual-design.md); o que
+mudou na execução está no fim dela.
 
 - **Tokens** no topo de `pwa/styles.css`: paleta (com valores para os dois
   temas), uma escala de tipo com 9 tamanhos, uma de espaçamento, uma de raio e
