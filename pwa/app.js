@@ -880,7 +880,9 @@ function renderPassoValor(categoria) {
     <div class="teclado" id="teclado" role="group" aria-label="Teclado numérico">
       ${teclas}
     </div>
-    <button class="btn-principal" id="btn-lancar" type="button" disabled>Lançar</button>`;
+    <div class="rodape-lancar">
+      <button class="btn-principal" id="btn-lancar" type="button" disabled>Lançar</button>
+    </div>`;
 }
 
 function atualizarVisor() {
@@ -1134,6 +1136,12 @@ function salvarOrcamentos() {
   renderizar();
 }
 
+/* A conta marcada em "Pagar com", por extenso: nome inteiro e saldo. */
+function saldoDaOrigem(id) {
+  const c = D.obterConta(id);
+  return c ? `${c.nome} · saldo de ${brl(D.saldoConta(c.id))}` : '';
+}
+
 function formPagarFatura(cartaoId, faturaEm) {
   const cartao = D.obterConta(cartaoId);
   const totalDaFatura = D.totalFatura(cartaoId, faturaEm);
@@ -1144,8 +1152,10 @@ function formPagarFatura(cartaoId, faturaEm) {
       ou dinheiro) para pagar a fatura. Crie uma no menu, em Contas e cartões.</p>`;
   }
 
+  // Só o nome: o <select> não quebra linha, e nome + saldo saía cortado em
+  // tela estreita. O saldo vai na linha de baixo.
   const opcoes = origens
-    .map((c) => `<option value="${c.id}">${escapar(c.nome)} — ${brl(D.saldoConta(c.id))}</option>`)
+    .map((c) => `<option value="${c.id}">${escapar(c.nome)}</option>`)
     .join('');
 
   return `
@@ -1155,6 +1165,7 @@ function formPagarFatura(cartaoId, faturaEm) {
       <span>Pagar com</span>
       <select id="pagar-origem">${opcoes}</select>
     </label>
+    <p class="form-dica" id="pagar-saldo" aria-live="polite">${escapar(saldoDaOrigem(origens[0].id))}</p>
     <p class="form-dica">Pagar a fatura não é uma despesa nova — as compras já
       foram contadas nas categorias delas. Isso só move o dinheiro.</p>
     <div class="form-erro" id="pagar-erro" hidden></div>
@@ -1286,6 +1297,9 @@ document.addEventListener('DOMContentLoaded', () => {
     // Fechamento e vencimento só fazem sentido em cartão.
     if (e.target.id === 'conta-tipo') {
       $('#campos-cartao').hidden = e.target.value !== 'cartao';
+    }
+    if (e.target.id === 'pagar-origem') {
+      $('#pagar-saldo').textContent = saldoDaOrigem(Number(e.target.value));
     }
   });
 

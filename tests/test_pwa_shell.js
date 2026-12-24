@@ -223,7 +223,7 @@ function testarSistemaVisual() {
   // ser outro.
   for (const t of ['--plano', '--marca', '--marca-forte', '--marca-tinta',
     '--tinta', '--tinta-2', '--tinta-fraca', '--sombra-1', '--sombra-2',
-    '--sombra-acao']) {
+    '--sombra-acao', '--preenchimento', '--preenchimento-forte']) {
     checar(`${t} tem valor proprio no escuro`,
       escuro[t] !== undefined && escuro[t] !== claro[t], JSON.stringify(escuro[t]));
   }
@@ -458,6 +458,17 @@ function testarFolhaConfianca() {
     const a = t['--preenchimento'] ? razao(t['--aviso'], t['--preenchimento']) : 0;
     checar(`--aviso sobre o balão (${nome}) passa 4,5:1`, a >= 4.5, a.toFixed(2));
   }
+
+  // Em aparelho baixo o "Lançar" não pode ficar escondido abaixo da dobra.
+  checar('o Lançar fica preso ao rodapé da folha',
+    /position:\s*sticky/.test(regra('.rodape-lancar'))
+    && /background:\s*var\(--superficie\)/.test(regra('.rodape-lancar')));
+  checar('tela baixa aperta o passo do valor',
+    /@media \(max-height:\s*640px\)/.test(limpo));
+  const alturas = [...regra('.tecla').matchAll(/min-height:\s*(\d+)px/g)]
+    .map((m) => Number(m[1]));
+  checar('nem apertada a tecla desce de 44px',
+    alturas.length === 2 && alturas.every((h) => h >= 44), JSON.stringify(alturas));
 
   checar('cache na versão v7 ou acima', /gastos-v([7-9]|\d{2,})'/.test(sw));
 }

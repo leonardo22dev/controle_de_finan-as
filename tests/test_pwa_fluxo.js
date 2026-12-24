@@ -744,6 +744,36 @@ function testarDirecaoConfianca() {
     extrato.slice(0, 120));
 }
 
+function testarPagarCom() {
+  grupo('pagar fatura: o seletor nao corta o que importa');
+  const a = carregarApp();
+  const cc = a.D.criarConta({ nome: 'Conta corrente Itau', tipo: 'corrente',
+    saldoInicialCentavos: 841500 });
+  const din = a.D.criarConta({ nome: 'Carteira', tipo: 'dinheiro',
+    saldoInicialCentavos: 5000 });
+  a.D.criarConta({ nome: 'Visa', tipo: 'cartao', diaFechamento: 10, diaVencimento: 17 });
+  a.processar('gastei 450 no cartao');
+  a.renderizar();
+  a.dom.porId('faturas-conteudo').querySelector('.btn-pagar').click();
+
+  const corpo = a.dom.porId('folha-form-corpo').innerHTML;
+  const opcoes = corpo.match(/<option[^>]*>[^<]*<\/option>/g) || [];
+  checar('a opcao traz so o nome da conta',
+    opcoes.length === 2 && opcoes.every((o) => !o.includes('R$')), opcoes.join(''));
+  // O nome inteiro e o saldo ficam numa linha que quebra, fora do controle.
+  const linha = () => a.dom.porId('pagar-saldo');
+  const primeira = Number(corpo.match(/<option value="(\d+)"/)[1]);
+  const outra = primeira === cc ? din : cc;
+  const esperado = (id) => (id === cc
+    ? ['Conta corrente Itau', '8.415,00'] : ['Carteira', '50,00']);
+  checar('mostra nome e saldo da conta marcada',
+    linha() !== null && esperado(primeira).every((t) => corpo.includes(t)));
+  a.dom.digitar('pagar-origem', outra);
+  checar('trocar a conta atualiza o saldo',
+    esperado(outra).every((t) => linha().textContent.includes(t)),
+    linha() && linha().textContent);
+}
+
 // ---------------------------------------------------------------------------
 
 function main() {
@@ -768,6 +798,7 @@ function main() {
   testarApagarParcelamento();
   testarNaoRegrediu();
   testarDirecaoConfianca();
+  testarPagarCom();
 
   console.log('\n' + '='.repeat(60));
   if (falhas.length) {

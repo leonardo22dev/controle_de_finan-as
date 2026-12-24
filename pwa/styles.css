@@ -916,6 +916,32 @@ main {
 }
 
 
+/* O "Lançar" não sai da vista: se o passo não couber (muitas contas, letra
+   grande, tela deitada), o resto rola por trás dele. Os recuos negativos anulam
+   o padding de baixo da folha. */
+.rodape-lancar {
+  position: sticky;
+  bottom: calc(-1 * (env(safe-area-inset-bottom) + var(--e4)));
+  margin-bottom: calc(-1 * (env(safe-area-inset-bottom) + var(--e4)));
+  padding-bottom: calc(env(safe-area-inset-bottom) + var(--e4));
+  background: var(--superficie);
+}
+/* Quem anda pelo teclado não pode ter o foco escondido atrás do rodapé. */
+#folha { scroll-padding-bottom: 88px; }
+
+/* Aparelho baixo (320x568): aperta o passo do valor para teclado e botão
+   caberem juntos, sem descer de 44px de alvo. */
+@media (max-height: 640px) {
+  #folha { max-height: 96vh; }
+  #folha .puxador { margin-bottom: var(--e2); }
+  #painel-valor { padding-bottom: var(--e2); margin-bottom: var(--e2); }
+  #painel-valor .valor-topo { margin-bottom: 0; }
+  .fileira-contas { margin-bottom: var(--e2); }
+  .teclado { gap: var(--e1); margin-bottom: var(--e2); }
+  .tecla { min-height: 46px; }
+  #passo-valor .btn-principal { min-height: 48px; margin-top: 0; }
+}
+
 /* ------------------------------------------- fileira de contas no valor */
 
 .fileira-contas {
