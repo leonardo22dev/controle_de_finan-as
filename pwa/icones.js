@@ -1,15 +1,18 @@
 /* Os ícones de traço que substituem o emoji na interface do app.
  *
- * Um sistema, não 24 desenhos: caixa 24, traço 1,9, terminações e junções
- * arredondadas, nenhum preenchimento.
+ * O que tests/test_icones.js garante para todos:
+ *  - mesma moldura: caixa 24, traço 1,9, `currentColor`, sem preenchimento;
+ *  - nada desenhado fora da caixa;
+ *  - retas verticais e horizontais de <path> lado a lado ficam a 4 unidades ou
+ *    mais entre centros (~2px de vão a 22px), salvo as exceções que ele lista.
  *
- * Regras de desenho:
- *  - A silhueta cabe numa área óptica de ~20px dentro da caixa de 24, para
- *    nenhum ícone parecer maior que o vizinho.
- *  - Nada de detalhe abaixo de 2px: some no celular e vira sujeira.
- *  - Curvas sempre no mesmo raio aparente (~2 a 3 unidades).
- *  - A cor é sempre `currentColor`, nunca a da categoria: quem usa o ícone
- *    não passa cor, e o foco/estado herda.
+ * O que ele NÃO garante: curvas, diagonais, <rect> e <circle> não são medidos,
+ * e há vãos e detalhes abaixo de 2px (em `dinheiro`, `apagar`, `corrente` e nas
+ * rodas de `transporte` e `mercado`, por exemplo), aceitos porque leem bem.
+ * Desenho novo ou alterado: renderize a 22px e olhe. Teste não vê forma.
+ *
+ * A cor é sempre `currentColor`, nunca a da categoria: quem usa o ícone não
+ * passa cor, e o foco/estado herda.
  */
 
 (function (window) {
@@ -27,10 +30,11 @@
 
     // Garfo e faca: dois objetos, não um prato, porque "comer fora" é o
     // sentido — mercado já tem o carrinho. São dois dentes: três não cabem com
-    // 2px de vão a 22px.
+    // 2px de vão a 22px. O cabo da faca sai do meio da lâmina; no
+    // prolongamento do dorso, o desenho lê como o algarismo 4.
     alimentacao:
       '<path d="M4.5 3v5a2.25 2.25 0 0 0 4.5 0M9 3v5M6.75 10.25v10.75"/>'
-      + '<path d="M17 3c-1.5 2-2 4-2 6s.5 3 2 3v9"/>',
+      + '<path d="M19 3c-3 1-4.6 5-4.6 9.5V14H19ZM17 14v7"/>',
 
     transporte:
       '<path d="M5 17h14M4 17v-4l2-5h12l2 5v4"/>'
@@ -57,9 +61,9 @@
       '<rect x="3" y="5" width="18" height="12" rx="2"/>'
       + '<path d="M8 21h8M12 17v4"/>',
 
+    // Livro aberto: fechado, a 22px, lê como caixa ou tablet.
     educacao:
-      '<path d="M4 5.5A2 2 0 0 1 6 4h13v14H6a2 2 0 0 0-2 2Z"/>'
-      + '<path d="M19 18v2H6"/>',
+      '<path d="M12 7c-2-2-5-2.5-9-2v13c4-.5 7 0 9 2 2-2 5-2.5 9-2V5c-4-.5-7 0-9 2ZM12 7v13"/>',
 
     // Tesoura: salão, barbeiro, conserto.
     servicos:

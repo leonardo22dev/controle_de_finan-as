@@ -25,9 +25,46 @@ function checar(nome, ok, detalhe) {
   else { falhas.push(nome); console.log('  FALHA ' + nome + ' ' + (detalhe === undefined ? '' : detalhe)); }
 }
 
-/* Pontos ABSOLUTOS de um desenho. Ler os números crus do caminho não serve:
-   `v-6` é um deslocamento, não uma coordenada negativa. Cobre os pontos finais
-   e de controle; a barriga de um arco não é calculada. */
+/* Trechos ABSOLUTOS dos <path>. Ler os números crus do caminho não serve:
+   `v-6` é um deslocamento, não uma coordenada negativa. */
+function trechos(marcacao) {
+  const saida = [];
+  const ARGS = { m: 2, l: 2, h: 1, v: 1, c: 6, s: 4, q: 4, t: 2, a: 7, z: 0 };
+  for (const [, d] of marcacao.matchAll(/<path d="([^"]+)"/g)) {
+    let x = 0; let y = 0; let inicio = [0, 0];
+    for (const [, letra, resto] of d.matchAll(/([a-z])([^a-z]*)/gi)) {
+      const cmd = letra.toLowerCase();
+      const rel = letra === cmd;
+      const nums = (resto.match(/-?(\d*\.)?\d+/g) || []).map(Number);
+      if (cmd === 'z') {
+        saida.push({ tipo: 'l', de: [x, y], para: inicio, controles: [] });
+        [x, y] = inicio;
+        continue;
+      }
+      for (let i = 0; i < nums.length; i += ARGS[cmd]) {
+        const a = nums.slice(i, i + ARGS[cmd]);
+        const de = [x, y];
+        const bx = rel ? x : 0;
+        const by = rel ? y : 0;
+        const controles = [];
+        if (cmd === 'h') x = bx + a[0];
+        else if (cmd === 'v') y = by + a[0];
+        else if (cmd === 'a') { x = bx + a[5]; y = by + a[6]; }
+        else {
+          for (let j = 0; j + 2 < a.length; j += 2) controles.push([bx + a[j], by + a[j + 1]]);
+          x = bx + a[a.length - 2]; y = by + a[a.length - 1];
+        }
+        // Só o primeiro par de um `M` move; os seguintes já são retas.
+        const tipo = cmd === 'm' && i > 0 ? 'l' : cmd;
+        if (tipo === 'm') inicio = [x, y];
+        saida.push({ tipo, de, para: [x, y], controles });
+      }
+    }
+  }
+  return saida;
+}
+
+/* Pontos finais e de controle; a barriga de um arco não é calculada. */
 function pontos(marcacao) {
   const saida = [];
   const atrib = (tag, nome) => {
@@ -42,31 +79,38 @@ function pontos(marcacao) {
     const [x, y, w, h] = ['x', 'y', 'width', 'height'].map((a) => atrib(tag, a));
     saida.push([x, y], [x + w, y + h]);
   }
-  const ARGS = { m: 2, l: 2, h: 1, v: 1, c: 6, s: 4, q: 4, t: 2, a: 7, z: 0 };
-  for (const [, d] of marcacao.matchAll(/<path d="([^"]+)"/g)) {
-    let x = 0; let y = 0; let inicio = [0, 0];
-    for (const [, letra, resto] of d.matchAll(/([a-z])([^a-z]*)/gi)) {
-      const cmd = letra.toLowerCase();
-      const rel = letra === cmd;
-      const nums = (resto.match(/-?(\d*\.)?\d+/g) || []).map(Number);
-      if (cmd === 'z') { [x, y] = inicio; continue; }
-      for (let i = 0; i < nums.length; i += ARGS[cmd]) {
-        const a = nums.slice(i, i + ARGS[cmd]);
-        const bx = rel ? x : 0;
-        const by = rel ? y : 0;
-        if (cmd === 'h') x = bx + a[0];
-        else if (cmd === 'v') y = by + a[0];
-        else if (cmd === 'a') { x = bx + a[5]; y = by + a[6]; }
-        else {
-          for (let j = 0; j + 2 < a.length; j += 2) saida.push([bx + a[j], by + a[j + 1]]);
-          x = bx + a[a.length - 2]; y = by + a[a.length - 1];
-        }
-        if (cmd === 'm' && i === 0) inicio = [x, y];
-        saida.push([x, y]);
+  for (const t of trechos(marcacao)) saida.push(...t.controles, t.para);
+  return saida;
+}
+
+/* Pares de retas paralelas (verticais ou horizontais de <path>) a menos de 4
+   unidades entre centros. A ponta arredondada estica cada reta em 0,95, então
+   duas retas "lado a lado" são as que se alcançam com 1,9 de folga. Curvas,
+   diagonais, <rect> e <circle> não são medidos. */
+function coladas(marcacao) {
+  const retas = [];
+  for (const { tipo, de, para } of trechos(marcacao)) {
+    if (!['l', 'h', 'v'].includes(tipo)) continue;
+    for (const [eixo, fixo, corre] of [['x', 0, 1], ['y', 1, 0]]) {
+      if (Math.abs(de[fixo] - para[fixo]) < 0.01 && Math.abs(de[corre] - para[corre]) > 0.01) {
+        retas.push({
+          eixo,
+          em: Math.round(de[fixo] * 100) / 100,
+          ini: Math.min(de[corre], para[corre]),
+          fim: Math.max(de[corre], para[corre]),
+        });
       }
     }
   }
-  return saida;
+  const pares = [];
+  retas.forEach((a, i) => retas.slice(i + 1).forEach((b) => {
+    const d = Math.abs(a.em - b.em);
+    if (a.eixo === b.eixo && d > 0.01 && d < 3.99
+      && a.ini < b.fim + 1.9 && b.ini < a.fim + 1.9) {
+      pares.push(`${a.eixo}=${a.em} e ${a.eixo}=${b.em}`);
+    }
+  }));
+  return pares;
 }
 
 console.log('='.repeat(60));
@@ -114,24 +158,34 @@ for (const n of TODOS) {
     `${n}: ${JSON.stringify(fora.slice(0, 4))}`);
 }
 
-// Dois traços lado a lado precisam de 2px de vão a 22px, senão viram um bloco.
-// São 4,08 unidades entre centros; o piso do teste é 4,0. Só olha os verticais
-// escritos como `M x y v n`, e só compara os que dividem a mesma altura: o cabo
-// de um garfo, abaixo dos dentes, não funde com eles.
+// Duas retas lado a lado precisam de vão, senão viram um bloco a 22px.
+// A guarda se testa primeiro: cada caso é um desenho que já enganou alguém.
+const d = (caminho) => `<path d="${caminho}"/>`;
+for (const [caso, caminho] of [
+  ['pontas que se encostam', 'M7 3v5M9 8v8'],
+  ['pontas a meio ponto', 'M7 3v5M9 8.5v8'],
+  ['V maiusculo', 'M7 3V9M9 9V3'],
+  ['vertical que nao vem depois do M', 'M3 3h4v8M9 3v8'],
+  ['horizontais', 'M19 4v14H6M19 18v2H6'],
+  ['lado fechado por Z', 'M5 3h2v8H5ZM9 3v8'],
+]) {
+  checar(`guarda pega ${caso}`, coladas(d(caminho)).length > 0, caminho);
+}
+checar('guarda desculpa o cabo abaixo dos dentes',
+  coladas(d('M4.5 3v5M9 3v5M6.75 10.25v10.75')).length === 0);
+
+// Vãos pequenos que foram olhados a 22px e aceitos.
+const ACEITOS = {
+  // o cabo começa onde os lados da lâmina terminam: não correm lado a lado
+  alimentacao: ['x=14.4 e x=17', 'x=19 e x=17'],
+  apagar: ['y=7 e y=4'], // alça da lixeira sobre a tampa
+  // degrau entre a tampa e a base do notebook: se encontram no canto
+  freelance: ['x=5 e x=3', 'x=19 e x=21'],
+};
 for (const n of TODOS) {
-  const tracos = [...I.svg(n).matchAll(/M\s*(-?[\d.]+)[ ,]+(-?[\d.]+)\s*v\s*(-?[\d.]+)/g)]
-    .map(([, x, y, v]) => ({
-      x: Number(x),
-      de: Math.min(Number(y), Number(y) + Number(v)),
-      ate: Math.max(Number(y), Number(y) + Number(v)),
-    }));
-  const juntos = [];
-  tracos.forEach((a, i) => tracos.slice(i + 1).forEach((b) => {
-    const d = Math.abs(a.x - b.x);
-    if (d > 0 && d < 4 && a.de < b.ate && b.de < a.ate) juntos.push([a.x, b.x]);
-  }));
-  checar(`${n} nao funde tracos verticais`, juntos.length === 0,
-    `${n}: traços em x=${juntos.map((par) => par.join(' e x=')).join('; x=')}`);
+  const juntas = coladas(I.svg(n)).filter((par) => !(ACEITOS[n] || []).includes(par));
+  checar(`${n} nao tem retas paralelas coladas`, juntas.length === 0,
+    `${n}: ${juntas.join('; ')}`);
 }
 
 // Toda categoria que o app conhece tem ícone — senão a linha fica com buraco.
