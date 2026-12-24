@@ -664,3 +664,45 @@ main {
   padding: .3rem;
   min-height: 32px;
 }
+
+
+/* ==========================================================================
+   Lançamento rápido: grade de categorias
+   ========================================================================== */
+
+.grade-cat {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: .5rem;
+  margin-bottom: .8rem;
+}
+
+.tile-cat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .25rem;
+  min-height: 72px;
+  padding: .5rem .3rem;
+  border: 1px solid var(--borda);
+  border-radius: 14px;
+  background: var(--plano);
+  color: var(--tinta);
+  font: inherit;
+  cursor: pointer;
+}
+.tile-cat:active { background: var(--superficie); }
+.tile-cat:focus-visible { outline: 2px solid var(--marca); outline-offset: 1px; }
+
+.tile-icone { font-size: 1.35rem; line-height: 1; }
+
+.tile-nome {
+  font-size: .72rem;
+  font-weight: 600;
+  line-height: 1.15;
+  text-align: center;
+  /* Nome comprido ("Assinaturas") quebra em duas linhas em vez de estourar
+     o bloco ou ser cortado. */
+  overflow-wrap: anywhere;
+}

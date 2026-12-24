@@ -81,6 +81,23 @@ function testarContainers() {
     checar(`${conteudo} é preenchido pelo JS`, app.includes(`#${conteudo}`));
   }
 
+  // Lançamento rápido: os dois passos da folha.
+  checar('passo da grade existe', html.includes('id="passo-grade"'));
+  checar('passo do valor existe', html.includes('id="passo-valor"'));
+  checar('grade tem container', html.includes('id="grade-categorias"'));
+  checar('passo do valor começa escondido',
+    /id="passo-valor"[^>]*hidden/.test(html));
+  checar('a grade é preenchida pelo JS', app.includes('#grade-categorias'));
+  checar('tile tem estilo', css.includes('.tile-cat'));
+
+  // As pílulas-exemplo que gravavam valor inventado saíram.
+  checar('pílula-exemplo de gasto removida',
+    !html.includes('data-t="gastei 45 no mercado"'));
+  checar('pílula-exemplo de parcelamento removida',
+    !html.includes('em 12x no cartão"'));
+  checar('pílulas de consulta continuam',
+    html.includes('data-t="qual meu saldo?"'));
+
   // Nascem escondidos: lista vazia de conta/orçamento só ocupa tela.
   for (const cartao of ['card-contas', 'card-faturas', 'card-orcamento']) {
     const re = new RegExp(`id="${cartao}"[^>]*hidden`);

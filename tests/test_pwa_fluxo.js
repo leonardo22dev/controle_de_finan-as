@@ -112,6 +112,47 @@ function testarAmarracaoViva() {
 }
 
 
+function testarGrade() {
+  grupo('grade de categorias');
+  const a = carregarApp();
+  a.abrirFolha();
+
+  checar('grade foi montada', a.dom.porId('grade-categorias').filhos.length === 11,
+    String(a.dom.porId('grade-categorias').filhos.length));
+  checar('comeca no passo da grade', a.dom.porId('passo-grade').hidden === false);
+  checar('passo do valor escondido', a.dom.porId('passo-valor').hidden === true);
+
+  // Sem historico, a ordem e a fixa: mercado primeiro.
+  checar('primeiro tile e mercado sem historico',
+    a.dom.porId('grade-categorias').filhos[0].id === 'tile-mercado',
+    a.dom.porId('grade-categorias').filhos[0].id);
+  checar('todas as 11 categorias tem tile',
+    a.D.ORDEM_PADRAO.every((c) => a.dom.porId('tile-' + c) !== null));
+
+  a.dom.clicar('tile-mercado');
+  checar('tocar na categoria troca de passo',
+    a.dom.porId('passo-valor').hidden === false
+    && a.dom.porId('passo-grade').hidden === true);
+
+  // Fechar a folha volta para a grade, senao a proxima abertura cai no valor.
+  a.fecharFolha();
+  a.abrirFolha();
+  checar('reabrir comeca na grade', a.dom.porId('passo-grade').hidden === false);
+
+  // A ordem segue o uso: tres de lazer poem lazer na frente na proxima abertura.
+  const b = carregarApp();
+  const cc = b.D.criarConta({ nome: 'Nubank', tipo: 'corrente' });
+  for (let i = 0; i < 3; i++) {
+    b.D.registrar({ tipo: 'gasto', valorCentavos: 1000, categoria: 'lazer',
+      descricao: 'x', data: b.isoHoje(), contaId: cc });
+  }
+  b.abrirFolha();
+  checar('uso reordena a grade na abertura',
+    b.dom.porId('grade-categorias').filhos[0].id === 'tile-lazer',
+    b.dom.porId('grade-categorias').filhos[0].id);
+}
+
+
 function testarGastoSimples() {
   grupo('digitar um gasto');
   const { processar, D } = carregarApp();
@@ -268,6 +309,7 @@ function main() {
   console.log('='.repeat(60));
 
   testarAmarracaoViva();
+  testarGrade();
   testarGastoSimples();
   testarCartaoSemConta();
   testarParcelamentoNoCartao();

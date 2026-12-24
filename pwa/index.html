@@ -114,18 +114,31 @@
 
 <div class="folha" id="folha" hidden role="dialog" aria-modal="true" aria-label="Novo lançamento">
   <div class="puxador"></div>
-  <div class="folha-resposta" id="folha-resposta"></div>
-  <div class="dicas" id="dicas">
-    <button class="dica" data-t="gastei 45 no mercado">gastei 45 no mercado</button>
-    <button class="dica" data-t="comprei geladeira 1200 em 12x no cartão">geladeira 1200 em 12x no cartão</button>
-    <button class="dica" data-t="recebi 3000 de salário">recebi 3000 de salário</button>
-    <button class="dica" data-t="qual meu saldo?">qual meu saldo?</button>
-    <button class="dica" data-t="como está minha fatura?">minha fatura</button>
+
+  <!-- Passo 1: escolher a categoria (ou escrever a frase). -->
+  <div id="passo-grade">
+    <div class="folha-resposta" id="folha-resposta"></div>
+
+    <div class="grade-cat" id="grade-categorias" role="group"
+         aria-label="Escolha a categoria do gasto"></div>
+
+    <form class="form-entrada" id="form" autocomplete="off">
+      <input id="entrada" type="text" placeholder="ou escreva: gastei 45 no mercado"
+             aria-label="Escreva o lançamento">
+      <button type="submit" aria-label="Enviar">➤</button>
+    </form>
+
+    <!-- Só consultas: nenhuma delas grava nada. As pílulas que registravam
+         valor de exemplo saíram — tocar numa delas lançava de verdade. -->
+    <div class="dicas" id="dicas">
+      <button class="dica" data-t="qual meu saldo?">qual meu saldo?</button>
+      <button class="dica" data-t="como está minha fatura?">minha fatura</button>
+      <button class="dica" data-t="como está meu orçamento?">meu orçamento</button>
+    </div>
   </div>
-  <form class="form-entrada" id="form" autocomplete="off">
-    <input id="entrada" type="text" placeholder="gastei 45 no mercado" aria-label="Escreva o lançamento">
-    <button type="submit" aria-label="Enviar">➤</button>
-  </form>
+
+  <!-- Passo 2: o valor. Montado pelo app.js ao escolher a categoria. -->
+  <div id="passo-valor" hidden></div>
 </div>
 
 <!-- Folha genérica: o conteúdo (conta, orçamento, pagamento) é montado

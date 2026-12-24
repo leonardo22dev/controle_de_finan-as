@@ -618,18 +618,55 @@ function processar(mensagem) {
   return respostas;
 }
 
+/* --------------------------------------------------- lançamento rápido */
+
+/* Janela que define a ordem da grade. 90 dias pega a sazonalidade do mês sem
+   deixar um hábito antigo e abandonado no topo para sempre. */
+const DIAS_ORDEM_GRADE = 90;
+
+/* Categoria escolhida no passo 1, lida pelo passo 2 ao gravar. */
+let categoriaEscolhida = null;
+
+function renderGrade() {
+  const h = new Date();
+  const inicio = iso(new Date(h.getFullYear(), h.getMonth(),
+    h.getDate() - DIAS_ORDEM_GRADE));
+
+  // A ordem é calculada AQUI, na abertura da folha, e em nenhum outro lugar:
+  // reordenar com a folha aberta moveria o alvo embaixo do dedo.
+  const ordem = D.categoriasMaisUsadas(inicio, iso(h));
+
+  $('#grade-categorias').innerHTML = ordem.map((c) => `
+    <button class="tile-cat" id="tile-${c}" data-cat="${c}" type="button">
+      <span class="tile-icone" aria-hidden="true">${Parser.ICONES[c] || '📦'}</span>
+      <span class="tile-nome">${escapar(Parser.ROTULOS[c] || c)}</span>
+    </button>`).join('');
+}
+
+function irParaPasso(qual, categoria) {
+  const naGrade = qual === 'grade';
+  $('#passo-grade').hidden = !naGrade;
+  $('#passo-valor').hidden = naGrade;
+  categoriaEscolhida = naGrade ? null : categoria;
+}
+
 /* ------------------------------------------------------------------ folha */
 
 function abrirFolha() {
   $('#folha').hidden = false;
   $('#veu').hidden = false;
-  setTimeout(() => $('#entrada').focus(), 50);
+  renderGrade();
+  irParaPasso('grade');
+  // Sem foco automático no campo de texto: o teclado do sistema subiria por
+  // cima da grade, que agora é o caminho principal. Quem quer escrever toca
+  // no campo.
 }
 
 function fecharFolha() {
   $('#folha').hidden = true;
   $('#veu').hidden = true;
   $('#folha-resposta').innerHTML = '';
+  irParaPasso('grade');
 }
 
 function bolha(html, quem) {
@@ -923,6 +960,12 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#fab').addEventListener('click', abrirFolha);
   $('#veu').addEventListener('click', () => { fecharFolha(); fecharForm(); });
   $('#form').addEventListener('submit', (e) => { e.preventDefault(); enviar(); });
+
+  // Toque numa categoria da grade leva ao passo do valor.
+  $('#folha').addEventListener('click', (e) => {
+    const tile = e.target.closest('.tile-cat');
+    if (tile) irParaPasso('valor', tile.dataset.cat);
+  });
 
   $('#dicas').addEventListener('click', (e) => {
     const b = e.target.closest('.dica');
