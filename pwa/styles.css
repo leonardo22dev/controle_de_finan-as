@@ -706,3 +706,68 @@ main {
      o bloco ou ser cortado. */
   overflow-wrap: anywhere;
 }
+
+
+/* --------------------------------------------- passo do valor e teclado */
+
+.valor-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem;
+  margin-bottom: .6rem;
+}
+
+.btn-voltar {
+  border: 0;
+  background: none;
+  color: var(--tinta-2);
+  font: inherit;
+  font-size: .9rem;
+  cursor: pointer;
+  padding: .4rem .2rem;
+  min-height: 44px;
+}
+
+.valor-cat { font-weight: 650; font-size: .95rem; }
+
+.valor-visor {
+  /* Tabular para o número não dançar a cada dígito. */
+  font-variant-numeric: tabular-nums;
+  font-size: 2.1rem;
+  font-weight: 700;
+  text-align: right;
+  padding: .5rem .2rem .9rem;
+  letter-spacing: -.02em;
+}
+
+.teclado {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: .5rem;
+  margin-bottom: .8rem;
+}
+
+.tecla {
+  min-height: 56px;
+  border: 1px solid var(--borda);
+  border-radius: 12px;
+  background: var(--plano);
+  color: var(--tinta);
+  font: inherit;
+  font-size: 1.3rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.tecla:active { background: var(--superficie); }
+.tecla:focus-visible { outline: 2px solid var(--marca); outline-offset: 1px; }
+
+/* C e ⌫ ficam visivelmente secundárias: são as duas que a pessoa não quer
+   acertar por engano. */
+.tecla-aux { font-size: 1.1rem; color: var(--tinta-2); background: transparent; }
+
+.btn-principal[disabled] {
+  opacity: .45;
+  cursor: default;
+}

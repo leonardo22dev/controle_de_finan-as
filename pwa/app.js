@@ -627,6 +627,26 @@ const DIAS_ORDEM_GRADE = 90;
 /* Categoria escolhida no passo 1, lida pelo passo 2 ao gravar. */
 let categoriaEscolhida = null;
 
+/* Valor sendo digitado no passo 2, em centavos. */
+let valorAtual = 0;
+
+/* R$ 999.999.999,99. Acima disso o número deixa de caber no visor e nenhum
+   gasto pessoal chega perto — teclar sem parar não pode virar um valor que
+   estoura a formatação. */
+const TETO_CENTAVOS = 99999999999;
+
+/* Entrada da direita para a esquerda, em centavos, como maquininha de cartão:
+   teclar 4,5,9,0 mostra R$ 45,90. Não existe tecla de vírgula, e com isso
+   some o erro mais comum em campo de dinheiro — não saber onde ela vai. */
+function centavosComDigito(centavos, digito) {
+  const novo = centavos * 10 + Number(digito);
+  return novo > TETO_CENTAVOS ? centavos : novo;
+}
+
+function centavosSemDigito(centavos) {
+  return Math.floor(centavos / 10);
+}
+
 function renderGrade() {
   const h = new Date();
   const inicio = iso(new Date(h.getFullYear(), h.getMonth(),
@@ -648,6 +668,55 @@ function irParaPasso(qual, categoria) {
   $('#passo-grade').hidden = !naGrade;
   $('#passo-valor').hidden = naGrade;
   categoriaEscolhida = naGrade ? null : categoria;
+  if (!naGrade) renderPassoValor(categoria);
+}
+
+const TECLAS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', 'apagar'];
+const ROTULO_TECLA = { C: 'C', apagar: '⌫' };
+
+function renderPassoValor(categoria) {
+  // Zera SEMPRE: sem isto, voltar e escolher outra categoria herdaria o valor
+  // digitado para a anterior.
+  valorAtual = 0;
+
+  const rotulo = Parser.ROTULOS[categoria] || categoria;
+  const icone = Parser.ICONES[categoria] || '📦';
+
+  const teclas = TECLAS.map((t) => `
+    <button class="tecla ${t === 'C' || t === 'apagar' ? 'tecla-aux' : ''}"
+            id="tecla-${t}" data-tecla="${t}" type="button"
+            aria-label="${t === 'apagar' ? 'Apagar último dígito'
+                        : t === 'C' ? 'Limpar' : t}">
+      ${ROTULO_TECLA[t] || t}
+    </button>`).join('');
+
+  $('#passo-valor').innerHTML = `
+    <div class="valor-topo">
+      <button class="btn-voltar" id="btn-voltar" type="button">‹ voltar</button>
+      <span class="valor-cat">
+        <span aria-hidden="true">${icone}</span> ${escapar(rotulo)}
+      </span>
+    </div>
+    <div class="valor-visor" id="valor-visor" aria-live="polite"
+         aria-label="Valor do gasto">${brl(0)}</div>
+    <div class="teclado" id="teclado" role="group" aria-label="Teclado numérico">
+      ${teclas}
+    </div>
+    <button class="btn-principal" id="btn-lancar" type="button" disabled>Lançar</button>`;
+}
+
+function atualizarVisor() {
+  $('#valor-visor').textContent = brl(valorAtual);
+  // Nunca gravar valor que ninguém quis: o botão só existe de verdade acima
+  // de zero.
+  $('#btn-lancar').disabled = valorAtual === 0;
+}
+
+function apertarTecla(tecla) {
+  if (tecla === 'C') valorAtual = 0;
+  else if (tecla === 'apagar') valorAtual = centavosSemDigito(valorAtual);
+  else valorAtual = centavosComDigito(valorAtual, tecla);
+  atualizarVisor();
 }
 
 /* ------------------------------------------------------------------ folha */
@@ -961,10 +1030,17 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#veu').addEventListener('click', () => { fecharFolha(); fecharForm(); });
   $('#form').addEventListener('submit', (e) => { e.preventDefault(); enviar(); });
 
-  // Toque numa categoria da grade leva ao passo do valor.
+  /* Um ouvinte só para a folha inteira: o passo do valor é remontado a cada
+     categoria escolhida, então prender ouvinte em cada tecla vazaria um por
+     render. */
   $('#folha').addEventListener('click', (e) => {
     const tile = e.target.closest('.tile-cat');
-    if (tile) irParaPasso('valor', tile.dataset.cat);
+    if (tile) { irParaPasso('valor', tile.dataset.cat); return; }
+
+    if (e.target.closest('#btn-voltar')) { irParaPasso('grade'); return; }
+
+    const tecla = e.target.closest('.tecla');
+    if (tecla) { apertarTecla(tecla.dataset.tecla); }
   });
 
   $('#dicas').addEventListener('click', (e) => {

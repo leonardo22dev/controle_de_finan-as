@@ -31,7 +31,8 @@ function carregarApp() {
     + '\n;const Parser = window.Parser;\n'
     + fs.readFileSync(path.join(PWA, 'app.js'), 'utf8')
     + '\n;return { processar, registrar, verSaldo, verFaturas, verOrcamento, D,'
-    + ' abrirFolha, fecharFolha, moverMes, ehMesCorrente, renderizar, iso, isoHoje };';
+    + ' abrirFolha, fecharFolha, moverMes, ehMesCorrente, renderizar, iso, isoHoje,'
+    + ' centavosComDigito, centavosSemDigito };';
 
   const dom = criarDomFalso();
 
@@ -150,6 +151,82 @@ function testarGrade() {
   checar('uso reordena a grade na abertura',
     b.dom.porId('grade-categorias').filhos[0].id === 'tile-lazer',
     b.dom.porId('grade-categorias').filhos[0].id);
+}
+
+
+function testarEntradaDeValor() {
+  grupo('entrada de valor por digito');
+  const { centavosComDigito: mais, centavosSemDigito: menos } = carregarApp();
+
+  // Da direita para a esquerda, como maquininha: 4,5,9,0 -> R$ 45,90
+  let v = 0;
+  for (const d of [4, 5, 9, 0]) v = mais(v, d);
+  checar('acumula em centavos', v === 4590, String(v));
+  checar('primeiro digito vira centavo', mais(0, 5) === 5, String(mais(0, 5)));
+  checar('zero a esquerda nao cresce', mais(0, 0) === 0, String(mais(0, 0)));
+  checar('apagar remove o ultimo digito', menos(4590) === 459, String(menos(4590)));
+  checar('apagar no zero continua zero', menos(0) === 0, String(menos(0)));
+
+  // Foco de revisao 2: digito demais nao pode estourar a formatacao.
+  let grande = 0;
+  for (let i = 0; i < 15; i++) grande = mais(grande, 9);
+  checar('para no teto em vez de estourar', grande <= 99999999999, String(grande));
+  checar('continua inteiro', Number.isInteger(grande), String(grande));
+  checar('teto ainda formata', brlDeTeste(grande).startsWith('R$ '), brlDeTeste(grande));
+}
+
+function brlDeTeste(centavos) {
+  const milhar = String(Math.floor(centavos / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return `R$ ${milhar},${String(centavos % 100).padStart(2, '0')}`;
+}
+
+
+function testarTeclado() {
+  grupo('teclado do valor');
+  const a = carregarApp();
+  a.abrirFolha();
+  a.dom.clicar('tile-mercado');
+
+  checar('visor existe', a.dom.porId('valor-visor') !== null);
+  checar('visor comeca zerado',
+    a.dom.porId('valor-visor').textContent.includes('0,00'),
+    a.dom.porId('valor-visor').textContent);
+  checar('Lancar nasce travado', a.dom.porId('btn-lancar').disabled === true);
+  checar('cabecalho mostra a categoria',
+    a.dom.porId('passo-valor').innerHTML.includes('Mercado'));
+
+  for (const t of ['4', '5']) a.dom.clicar('tecla-' + t);
+  checar('visor acumula',
+    a.dom.porId('valor-visor').textContent.includes('0,45'),
+    a.dom.porId('valor-visor').textContent);
+  checar('Lancar destrava com valor',
+    a.dom.porId('btn-lancar').disabled === false);
+
+  a.dom.clicar('tecla-apagar');
+  checar('apagar volta um digito',
+    a.dom.porId('valor-visor').textContent.includes('0,04'),
+    a.dom.porId('valor-visor').textContent);
+
+  a.dom.clicar('tecla-C');
+  checar('C zera', a.dom.porId('valor-visor').textContent.includes('0,00'),
+    a.dom.porId('valor-visor').textContent);
+  checar('C trava o Lancar de novo',
+    a.dom.porId('btn-lancar').disabled === true);
+
+  // Foco de revisao 3: o valor nao vaza entre categorias.
+  for (const t of ['9', '9', '9']) a.dom.clicar('tecla-' + t);
+  checar('valor digitado antes de voltar',
+    a.dom.porId('valor-visor').textContent.includes('9,99'),
+    a.dom.porId('valor-visor').textContent);
+  a.dom.clicar('btn-voltar');
+  checar('voltar mostra a grade de novo',
+    a.dom.porId('passo-grade').hidden === false);
+  a.dom.clicar('tile-lazer');
+  checar('categoria nova comeca do zero',
+    a.dom.porId('valor-visor').textContent.includes('0,00'),
+    a.dom.porId('valor-visor').textContent);
+  checar('e com o Lancar travado',
+    a.dom.porId('btn-lancar').disabled === true);
 }
 
 
@@ -310,6 +387,8 @@ function main() {
 
   testarAmarracaoViva();
   testarGrade();
+  testarEntradaDeValor();
+  testarTeclado();
   testarGastoSimples();
   testarCartaoSemConta();
   testarParcelamentoNoCartao();
