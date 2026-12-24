@@ -33,6 +33,15 @@ function checar(nome, ok, detalhe) {
 
 const unicos = (xs) => [...new Set(xs)];
 
+/* Todas as declarações das regras cujo seletor é exatamente este, juntando os
+   blocos repetidos e os de dentro de @media. */
+function regra(seletor) {
+  const semComentarios = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  return [...semComentarios.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter(([, s]) => s.split(',').map((x) => x.trim()).includes(seletor))
+    .map(([, , corpo]) => corpo).join(';');
+}
+
 function capturar(fonte, re, g) {
   const achados = [];
   let m;
@@ -386,9 +395,6 @@ function testarFonteECromo() {
 function testarInicio() {
   grupo('tela de Inicio');
   const limpo = css.replace(/\/\*[\s\S]*?\*\//g, '');
-  const regra = (seletor) => [...limpo.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-    .filter(([, s]) => s.split(',').map((x) => x.trim()).includes(seletor))
-    .map(([, , corpo]) => corpo).join(';');
 
   const pagar = regra('.btn-pagar');
   const piso = [...pagar.matchAll(/min-height:\s*(\d+)px/g)].map((m) => Number(m[1]));
@@ -489,10 +495,6 @@ function testarSemResiduo() {
 function testarFolhaConfianca() {
   grupo('folha de lancamento e de formulario');
   const limpo = css.replace(/\/\*[\s\S]*?\*\//g, '');
-  // Todas as declarações das regras cujo seletor é exatamente este.
-  const regra = (seletor) => [...limpo.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-    .filter(([, s]) => s.split(',').map((x) => x.trim()).includes(seletor))
-    .map(([, , corpo]) => corpo).join(';');
 
   checar('.selo tem regra', regra('.selo') !== '');
   checar('#painel-valor é o painel escuro',
@@ -574,6 +576,79 @@ function testarFolhaConfianca() {
   checar('cache na versão v7 ou acima', /gastos-v([7-9]|\d{2,})'/.test(sw));
 }
 
+function testarCromo() {
+  grupo('cromo: cabecalho, menu e navegacao');
+
+  // Nenhum emoji sobra na interface do app. Esta é a checagem que fecha o
+  // objetivo inteiro: vale para o HTML e para todo texto que o JS escreve.
+  const emojiNoHtml = (html.match(/\p{Extended_Pictographic}/gu) || []);
+  checar('index.html sem emoji', emojiNoHtml.length === 0,
+    JSON.stringify(emojiNoHtml.slice(0, 8)));
+  const emojiNoJs = (app.match(/\p{Extended_Pictographic}/gu) || []);
+  checar('app.js sem emoji', emojiNoJs.length === 0,
+    JSON.stringify(emojiNoJs.slice(0, 8)));
+
+  // O bot continua com emoji — é texto, e é não-objetivo declarado.
+  const brain = fs.readFileSync(path.join(__dirname, '..', 'app', 'brain.py'), 'utf8');
+  checar('o bot mantem os emoji', /\p{Extended_Pictographic}/u.test(brain));
+
+  // Os substitutos tipográficos (◧ ☰ ‹ › ⋯ +) também saíram: todo botão do
+  // cromo desenha com o sistema de traço.
+  const janela = {};
+  // eslint-disable-next-line no-new-func
+  new Function('window', ler('icones.js'))(janela);
+  const botoes = new Map([...html.matchAll(/<button([^>]*)>([\s\S]*?)<\/button>/g)]
+    .map(([, atrib, miolo]) => [(atrib.match(/\sid="([^"]+)"/) || [])[1],
+      { atrib, miolo }]));
+  const soIcone = ['mes-ant', 'mes-prox', 'instalar', 'menu-btn', 'fab'];
+  for (const id of [...soIcone, 'nova-conta', 'orcamentos', 'exportar', 'importar',
+    'apagar-tudo', 'nav-inicio', 'nav-transacoes']) {
+    const b = botoes.get(id) || { atrib: '', miolo: '' };
+    const nome = (b.miolo.match(/data-icone="([^"]+)"/) || [])[1];
+    checar(`#${id} pede um icone que existe`, janela.Icones.tem(nome), String(nome));
+    const texto = b.miolo.replace(/<[^>]*>/g, '').trim();
+    if (soIcone.includes(id)) {
+      checar(`#${id} so de icone, com aria-label`,
+        texto === '' && /\saria-label="[^"]+"/.test(b.atrib), JSON.stringify(texto));
+    } else {
+      checar(`#${id} tem rotulo escrito`, /^\p{L}/u.test(texto), JSON.stringify(texto));
+    }
+  }
+
+  // Alvo de toque: 44px de caixa, devolvidos em margem negativa e padding
+  // — o círculo desenhado continua com 2,2rem.
+  const sem = (s) => s.replace(/\s+/g, '');
+  checar('a folga completa 44px', sem(regra('.topo'))
+    .includes('--folga:max(0px,(44px-2.2rem)/2)'), regra('.topo'));
+  for (const s of ['.mes-nav button', '.topo-acoes button']) {
+    const r = sem(regra(s));
+    for (const decl of ['width:calc(2.2rem+2*var(--folga))',
+      'height:calc(2.2rem+2*var(--folga))', 'margin:calc(-1*var(--folga))',
+      'padding:var(--folga)', 'background-clip:content-box',
+      'position:relative']) {
+      checar(`${s}: ${decl}`, r.includes(decl), r);
+    }
+    // O atalho `background` devolveria o clip ao padrão e o círculo cresceria.
+    checar(`${s}:active não usa o atalho background`,
+      /background-color\s*:/.test(regra(s + ':active'))
+      && !/(^|;)\s*background\s*:/.test(regra(s + ':active')), regra(s + ':active'));
+    checar(`${s} não declara display (venceria o hidden)`,
+      !/(^|;)\s*display\s*:/.test(regra(s)), regra(s));
+  }
+  checar('os dois botões da direita não sobrepõem o toque',
+    sem(regra('.topo-acoes')).includes('gap:max(.1rem,2*var(--folga))'),
+    regra('.topo-acoes'));
+
+  // Entre os grupos, o mesmo: a seta do mês e o instalar ficam vizinhos a 320px.
+  // O vão de dentro da navegação é zero para a soma ainda caber nessa largura.
+  checar('a seta do mês e o instalar não sobrepõem o toque',
+    sem(regra('.topo')).includes('gap:max(.5rem,2*var(--folga))'), regra('.topo'));
+  checar('a navegação do mês não gasta largura com vão',
+    !/(^|;)\s*gap\s*:/.test(regra('.mes-nav')), regra('.mes-nav'));
+
+  checar('cache na versão v10 ou acima', /gastos-v([1-9]\d+)'/.test(sw));
+}
+
 // ---------------------------------------------------------------------------
 
 function main() {
@@ -593,6 +668,7 @@ function main() {
   testarListaDeLancamentos();
   testarSemResiduo();
   testarFolhaConfianca();
+  testarCromo();
 
   console.log('\n' + '='.repeat(60));
   if (falhas.length) {

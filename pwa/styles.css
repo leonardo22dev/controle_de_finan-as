@@ -156,13 +156,18 @@ body {
 
 button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
 
+/* Lugar de um ícone de traço: sem a linha de texto, que sobraria embaixo. */
+.ico { display: flex; justify-content: center; }
+
 /* ============================================================ cabeçalho === */
 
 .topo {
+  /* Quanto falta a um botão de 2,2rem para os 44px de toque, de cada lado. */
+  --folga: max(0px, (44px - 2.2rem) / 2);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: .5rem;
+  gap: max(.5rem, 2 * var(--folga));
   padding: calc(env(safe-area-inset-top) + .6rem) .75rem .6rem;
   background: var(--superficie);
   border-bottom: 1px solid var(--borda);
@@ -171,15 +176,24 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   z-index: 10;
 }
 
-.mes-nav { display: flex; align-items: center; gap: .15rem; }
+.mes-nav { display: flex; align-items: center; }
 
-.mes-nav button {
-  width: 2.2rem; height: 2.2rem;
+/* A caixa tocável cresce sem o desenho crescer: a margem negativa devolve o
+   espaço ao cabeçalho, e o fundo pintado só no miolo mantém o círculo de 2,2rem. */
+.mes-nav button,
+.topo-acoes button {
+  position: relative;          /* acima do nome do mês, onde a folga avança */
+  width: calc(2.2rem + 2 * var(--folga));
+  height: calc(2.2rem + 2 * var(--folga));
+  margin: calc(-1 * var(--folga));
   border-radius: 50%;
+  background-clip: content-box;
+  outline-offset: calc(-1 * var(--folga));
+  padding: var(--folga);
   color: var(--tinta-2);
-  font-size: var(--t-lg);
 }
-.mes-nav button:active { background: var(--plano); }
+/* background-color, não `background`: o atalho desfaria o clip. */
+.mes-nav button:active { background-color: var(--plano); }
 
 .mes-nome {
   min-width: 8.5rem;
@@ -189,14 +203,9 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   text-transform: capitalize;
 }
 
-.topo-acoes { display: flex; gap: .1rem; }
-.topo-acoes button {
-  width: 2.2rem; height: 2.2rem;
-  border-radius: 50%;
-  color: var(--tinta-2);
-  font-size: var(--t-lg);
-}
-.topo-acoes button:active { background: var(--plano); }
+/* O vão é o que impede os toques de instalar e menu de se sobreporem. */
+.topo-acoes { display: flex; gap: max(.1rem, 2 * var(--folga)); }
+.topo-acoes button:active { background-color: var(--plano); }
 
 /* menu suspenso.
    O [hidden] precisa vir DEPOIS e explícito: `display:flex` abaixo venceria o
@@ -218,6 +227,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   z-index: 60;
 }
 #menu button {
+  display: flex; align-items: center; gap: var(--e3);
   padding: .7rem .8rem;
   border-radius: 8px;
   text-align: left;
@@ -433,7 +443,6 @@ main {
   color: var(--tinta-fraca);
   font-size: var(--t-micro);
 }
-.nav-item .ico { font-size: var(--t-lg); line-height: 1; }
 .nav-item[aria-current="page"] { color: var(--marca); font-weight: 600; }
 
 .fab {
@@ -445,7 +454,6 @@ main {
   border-radius: 50%;
   background: var(--marca);
   color: var(--marca-tinta);
-  font-size: var(--t-2xl);
   display: grid; place-items: center;
   box-shadow: var(--sombra-acao);
 }

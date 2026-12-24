@@ -875,6 +875,37 @@ function testarTransacoesConfianca() {
     roteiro.join() === 'dia,item,dia,item,item', roteiro.join());
 }
 
+function testarCromoConfianca() {
+  grupo('menu, cabecalho e navegacao depois da troca');
+  const a = carregarApp();
+
+  const icos = a.dom.document.querySelectorAll('.ico');
+  checar('ha um lugar de icone por botao do cromo', icos.length === 12, String(icos.length));
+  const vazios = icos.filter((el) => !el.innerHTML.startsWith('<svg'))
+    .map((el) => el.dataset.icone);
+  checar('o app desenha todos eles', icos.length > 0 && vazios.length === 0,
+    JSON.stringify(vazios));
+
+  a.dom.clicar('menu-btn');
+  checar('menu abre', a.dom.porId('menu').hidden === false);
+  a.dom.clicar('nova-conta');
+  checar('item do menu ainda funciona', a.dom.porId('folha-form').hidden === false);
+  checar('botao de icone tem nome acessivel',
+    a.dom.porId('menu-btn').getAttribute('aria-label') !== null);
+
+  a.dom.clicar('nav-transacoes');
+  checar('a navegacao troca de tela', a.dom.porId('tela-transacoes').hidden === false
+    && a.dom.porId('tela-inicio').hidden === true);
+  a.dom.clicar('nav-inicio');
+  checar('e volta', a.dom.porId('tela-inicio').hidden === false);
+
+  const antes = a.dom.porId('mes-nome').textContent;
+  a.dom.clicar('mes-ant');
+  checar('a seta volta um mes', a.dom.porId('mes-nome').textContent !== antes);
+  a.dom.clicar('mes-prox');
+  checar('a outra seta avanca', a.dom.porId('mes-nome').textContent === antes);
+}
+
 // ---------------------------------------------------------------------------
 
 function main() {
@@ -902,6 +933,7 @@ function main() {
   testarPagarCom();
   testarInicioConfianca();
   testarTransacoesConfianca();
+  testarCromoConfianca();
 
   console.log('\n' + '='.repeat(60));
   if (falhas.length) {

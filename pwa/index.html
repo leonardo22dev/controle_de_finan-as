@@ -20,22 +20,22 @@
 
 <header class="topo">
   <div class="mes-nav">
-    <button id="mes-ant" aria-label="Mês anterior">‹</button>
+    <button id="mes-ant" aria-label="Mês anterior"><span class="ico" data-icone="voltar" aria-hidden="true"></span></button>
     <div class="mes-nome" id="mes-nome" aria-live="polite">—</div>
-    <button id="mes-prox" aria-label="Próximo mês">›</button>
+    <button id="mes-prox" aria-label="Próximo mês"><span class="ico" data-icone="avancar" aria-hidden="true"></span></button>
   </div>
   <div class="topo-acoes">
-    <button id="instalar" hidden aria-label="Instalar app" title="Instalar app">⬇</button>
-    <button id="menu-btn" aria-label="Menu" aria-haspopup="true">⋯</button>
+    <button id="instalar" hidden aria-label="Instalar app" title="Instalar app"><span class="ico" data-icone="instalar" aria-hidden="true"></span></button>
+    <button id="menu-btn" aria-label="Menu" aria-haspopup="true"><span class="ico" data-icone="menu" aria-hidden="true"></span></button>
   </div>
 </header>
 
 <div id="menu" hidden role="menu">
-  <button id="nova-conta" role="menuitem">🏦 Contas e cartões</button>
-  <button id="orcamentos" role="menuitem">🎯 Orçamentos</button>
-  <button id="exportar" role="menuitem">⬆ Exportar dados (JSON)</button>
-  <button id="importar" role="menuitem">⬇ Importar dados</button>
-  <button id="apagar-tudo" role="menuitem" class="perigo">🗑 Apagar tudo</button>
+  <button id="nova-conta" role="menuitem"><span class="ico" data-icone="corrente" data-tamanho="20" aria-hidden="true"></span>Contas e cartões</button>
+  <button id="orcamentos" role="menuitem"><span class="ico" data-icone="orcamentos" data-tamanho="20" aria-hidden="true"></span>Orçamentos</button>
+  <button id="exportar" role="menuitem"><span class="ico" data-icone="exportar" data-tamanho="20" aria-hidden="true"></span>Exportar dados (JSON)</button>
+  <button id="importar" role="menuitem"><span class="ico" data-icone="importar" data-tamanho="20" aria-hidden="true"></span>Importar dados</button>
+  <button id="apagar-tudo" role="menuitem" class="perigo"><span class="ico" data-icone="apagar" data-tamanho="20" aria-hidden="true"></span>Apagar tudo</button>
 </div>
 
 <main>
@@ -101,13 +101,13 @@
 
 <nav class="nav">
   <button class="nav-item" id="nav-inicio" aria-current="page">
-    <span class="ico" aria-hidden="true">◧</span><span>Início</span>
+    <span class="ico" data-icone="inicio" aria-hidden="true"></span><span>Início</span>
   </button>
   <span></span>
   <button class="nav-item" id="nav-transacoes">
-    <span class="ico" aria-hidden="true">☰</span><span>Transações</span>
+    <span class="ico" data-icone="transacoes" aria-hidden="true"></span><span>Transações</span>
   </button>
-  <button class="fab" id="fab" aria-label="Novo lançamento">+</button>
+  <button class="fab" id="fab" aria-label="Novo lançamento"><span class="ico" data-icone="adicionar" data-tamanho="28" aria-hidden="true"></span></button>
 </nav>
 
 <div class="veu" id="veu" hidden></div>

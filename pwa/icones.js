@@ -120,6 +120,33 @@
       '<circle cx="5" cy="12" r="1.1"/><circle cx="12" cy="12" r="1.1"/>'
       + '<circle cx="19" cy="12" r="1.1"/>',
 
+    avancar: '<path d="M9 18l6-6-6-6"/>',
+
+    // O + do botão de lançar.
+    adicionar: '<path d="M12 5v14M5 12h14"/>',
+
+    // Alvo.
+    orcamentos:
+      '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/>'
+      + '<circle cx="12" cy="12" r="1.1"/>',
+
+    // Par espelhado: a seta sai da bandeja ou entra nela. A bandeja os separa
+    // de `instalar`, que aparece na tela junto com o menu aberto.
+    exportar: '<path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 15v5h16v-5"/>',
+    importar: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M4 15v5h16v-5"/>',
+
+    // Painel em blocos: o Início é o resumo. Casa não, porque é `moradia`.
+    inicio:
+      '<rect x="3.5" y="3.5" width="7" height="9" rx="1.5"/>'
+      + '<rect x="13.5" y="3.5" width="7" height="5" rx="1.5"/>'
+      + '<rect x="13.5" y="11.5" width="7" height="9" rx="1.5"/>'
+      + '<rect x="3.5" y="15.5" width="7" height="5" rx="1.5"/>',
+
+    // Lista com marcadores.
+    transacoes:
+      '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.1"/>'
+      + '<circle cx="4.5" cy="12" r="1.1"/><circle cx="4.5" cy="18" r="1.1"/>',
+
     // Seta descendo até a base.
     instalar: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
 

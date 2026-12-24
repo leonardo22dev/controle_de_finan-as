@@ -1215,6 +1215,10 @@ const jaInstalado = () => window.matchMedia('(display-mode: standalone)').matche
 document.addEventListener('DOMContentLoaded', () => {
   renderizar();
   $('#btn-enviar').innerHTML = Icones.svg('enviar', 20);
+  // O HTML estático só diz qual ícone quer; o desenho vem de icones.js.
+  document.querySelectorAll('.ico').forEach((el) => {
+    el.innerHTML = Icones.svg(el.dataset.icone, Number(el.dataset.tamanho));
+  });
 
   $('#mes-ant').addEventListener('click', () => moverMes(-1));
   $('#mes-prox').addEventListener('click', () => { if (!ehMesCorrente()) moverMes(1); });

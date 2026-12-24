@@ -1,4 +1,4 @@
-/* Os 24 ícones de traço do PWA.
+/* Os 31 ícones de traço do PWA.
  *
  *     node tests/test_icones.js
  */
@@ -124,10 +124,11 @@ const CATEGORIAS_GASTO = ['mercado', 'alimentacao', 'transporte', 'moradia',
   'saude', 'lazer', 'compras', 'assinaturas', 'educacao', 'servicos', 'outros'];
 const CATEGORIAS_RECEITA = ['salario', 'freelance', 'vendas', 'rendimentos'];
 const CONTAS = ['corrente', 'cartao', 'dinheiro', 'transferencia'];
-const CROMO = ['enviar', 'voltar', 'menu', 'instalar', 'apagar'];
+const CROMO = ['enviar', 'voltar', 'menu', 'instalar', 'apagar', 'avancar',
+  'adicionar', 'orcamentos', 'exportar', 'importar', 'inicio', 'transacoes'];
 const TODOS = [...CATEGORIAS_GASTO, ...CATEGORIAS_RECEITA, ...CONTAS, ...CROMO];
 
-checar('sao 24 icones', TODOS.length === 24, String(TODOS.length));
+checar('sao 31 icones', TODOS.length === 31, String(TODOS.length));
 for (const n of TODOS) {
   checar(`${n} existe`, I.tem(n) && I.svg(n).length > 0);
 }
@@ -137,7 +138,7 @@ checar('nome desconhecido devolve vazio', I.svg('nao-existe') === '');
 checar('nome herdado do Object nao vira icone',
   !I.tem('toString') && I.svg('toString') === '');
 
-// Um sistema, não 24 desenhos: mesma caixa, mesmo traço, nada preenchido.
+// Um sistema, não 31 desenhos: mesma caixa, mesmo traço, nada preenchido.
 for (const n of TODOS) {
   const m = I.svg(n);
   checar(`${n} usa a caixa de 24`, m.includes('viewBox="0 0 24 24"'));
