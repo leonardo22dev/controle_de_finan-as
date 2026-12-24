@@ -246,9 +246,20 @@ function testarSistemaVisual() {
   }
 
   // O acento de ação e a cor da primeira categoria não podem se confundir.
-  checar('acento e --s1 se separam por luminosidade',
-    razao(claro['--marca'], claro['--s1']) >= 1.6,
-    razao(claro['--marca'], claro['--s1']).toFixed(2));
+  // Vale nos dois temas, cada um contra o seu próprio --s1.
+  for (const [nome, tema] of [['claro', claro], ['escuro', escuro]]) {
+    const r = razao(tema['--marca'], tema['--s1']);
+    checar(`acento e --s1 se separam por luminosidade (${nome})`,
+      r >= 1.6, r.toFixed(2) + ':1');
+  }
+
+  // Tamanhos que a spec atribui pelo papel, não pelo vizinho mais próximo.
+  for (const [classe, token] of [['.saldo-valor', '--t-2xl'],
+    ['.valor-visor', '--t-4xl']]) {
+    const m = css.match(new RegExp('\\' + classe + '\\s*\\{[^}]*font-size:\\s*var\\((--t-[a-z0-9]+)\\)'));
+    checar(`${classe} usa ${token}`, m !== null && m[1] === token,
+      m ? m[1] : 'sem font-size');
+  }
 
   // A superfície e os slots categóricos não mudaram.
   checar('superficie clara continua branca', claro['--superficie'] === '#ffffff');
