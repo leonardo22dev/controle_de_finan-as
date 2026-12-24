@@ -1,0 +1,145 @@
+/* Os ícones de traço que substituem o emoji na interface do app.
+ *
+ * Um sistema, não 24 desenhos: caixa 24, traço 1,9, terminações e junções
+ * arredondadas, nenhum preenchimento.
+ *
+ * Regras de desenho:
+ *  - A silhueta cabe numa área óptica de ~20px dentro da caixa de 24, para
+ *    nenhum ícone parecer maior que o vizinho.
+ *  - Nada de detalhe abaixo de 2px: some no celular e vira sujeira.
+ *  - Curvas sempre no mesmo raio aparente (~2 a 3 unidades).
+ *  - A cor é sempre `currentColor`, nunca a da categoria: quem usa o ícone
+ *    não passa cor, e o foco/estado herda.
+ */
+
+(function (window) {
+  'use strict';
+
+  const CAIXA = 24;
+  const TRACO = 1.9;
+
+  /* Só o miolo do <svg>. A moldura é montada por `svg()`. */
+  const CORPO = {
+    // --------------------------------------------------- categorias de gasto
+    mercado:
+      '<circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/>'
+      + '<path d="M2 3h3l2.6 11.4a2 2 0 0 0 2 1.6h7.5a2 2 0 0 0 2-1.5L21 7H6"/>',
+
+    // Garfo e faca: dois objetos, não um prato, porque "comer fora" é o
+    // sentido — mercado já tem o carrinho.
+    alimentacao:
+      '<path d="M7 3v8M5 3v4a2 2 0 0 0 2 2M9 3v4a2 2 0 0 1-2 2M7 11v10"/>'
+      + '<path d="M17 3c-1.5 2-2 4-2 6s.5 3 2 3v9"/>',
+
+    transporte:
+      '<path d="M5 17h14M4 17v-4l2-5h12l2 5v4"/>'
+      + '<circle cx="7.5" cy="17.5" r="1.6"/><circle cx="16.5" cy="17.5" r="1.6"/>',
+
+    moradia:
+      '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/>'
+      + '<path d="M10 21v-6h4v6"/>',
+
+    // Coração, não cruz: cruz lê como hospital/emergência; saúde aqui é
+    // farmácia, consulta, academia.
+    saude:
+      '<path d="M12 21s-7-4.6-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.4-7 10-7 10Z"/>',
+
+    // Ingresso picotado: cinema, show, viagem — o que lazer costuma ser.
+    lazer:
+      '<path d="M4 7h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4Z"/><path d="M14 7v10"/>',
+
+    compras:
+      '<path d="M5 8h14l-1 12H6Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
+
+    // Tela com pé: streaming e serviço recorrente.
+    assinaturas:
+      '<rect x="3" y="5" width="18" height="12" rx="2"/>'
+      + '<path d="M8 21h8M12 17v4"/>',
+
+    educacao:
+      '<path d="M4 5.5A2 2 0 0 1 6 4h13v14H6a2 2 0 0 0-2 2Z"/>'
+      + '<path d="M19 18v2H6"/>',
+
+    // Tesoura: salão, barbeiro, conserto.
+    servicos:
+      '<circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/>'
+      + '<path d="M8 7.5 19 18M8 16.5 19 6"/>',
+
+    // Caixa com dois pontos: deliberadamente neutro, para não sugerir
+    // categoria nenhuma.
+    outros:
+      '<rect x="4" y="4" width="16" height="16" rx="3"/>'
+      + '<circle cx="9" cy="12" r="1.1"/><circle cx="15" cy="12" r="1.1"/>',
+
+    // -------------------------------------------------- categorias de receita
+    // Maleta de trabalho.
+    salario:
+      '<rect x="3" y="8" width="18" height="12" rx="2"/>'
+      + '<path d="M9 8V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>',
+
+    // Notebook, sem o pé de `assinaturas`: trabalho por conta própria.
+    freelance:
+      '<path d="M5 16V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v9"/>'
+      + '<path d="M3 16h18v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
+
+    // Etiqueta de preço.
+    vendas:
+      '<path d="M4 4h7.5l8.5 8.5-7.5 7.5L4 11.5Z"/><circle cx="8.5" cy="8.5" r="1.1"/>',
+
+    // Linha que sobe.
+    rendimentos: '<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>',
+
+    // --------------------------------------------------------- tipos de conta
+    // Fachada de banco. Um retângulo com faixa se confundiria com `cartao`.
+    corrente: '<path d="M3 9l9-5 9 5ZM6 12v5M12 12v5M18 12v5M3 20h18"/>',
+
+    cartao:
+      '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10.5h18"/>'
+      + '<path d="M7 15h3"/>',
+
+    // Cédula.
+    dinheiro:
+      '<rect x="2.5" y="7" width="19" height="10" rx="2"/>'
+      + '<circle cx="12" cy="12" r="2.4"/><path d="M6 10.5v3M18 10.5v3"/>',
+
+    // Duas setas inteiras, em sentidos opostos.
+    transferencia: '<path d="M4 8h15M16 5l3 3-3 3M20 16H5M8 13l-3 3 3 3"/>',
+
+    // -------------------------------------------------------------- interface
+    enviar: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+
+    voltar: '<path d="M15 18l-6-6 6-6"/>',
+
+    // Três pontos, como o botão de hoje.
+    menu:
+      '<circle cx="5" cy="12" r="1.1"/><circle cx="12" cy="12" r="1.1"/>'
+      + '<circle cx="19" cy="12" r="1.1"/>',
+
+    // Seta descendo até a base.
+    instalar: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+
+    // Lixeira.
+    apagar:
+      '<path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>'
+      + '<path d="M6 7l1 11a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-11M10 11v5M14 11v5"/>',
+  };
+
+  const NOMES = Object.keys(CORPO);
+
+  function tem(nome) {
+    return Object.prototype.hasOwnProperty.call(CORPO, nome);
+  }
+
+  /* Devolve a marcação pronta. Decorativo sempre: o nome aparece escrito ao
+     lado (ou o botão tem aria-label), então anunciar o ícone seria repetição. */
+  function svg(nome, tamanho) {
+    if (!tem(nome)) return '';
+    const t = tamanho || 22;
+    return `<svg width="${t}" height="${t}" viewBox="0 0 ${CAIXA} ${CAIXA}"`
+      + ` fill="none" stroke="currentColor" stroke-width="${TRACO}"`
+      + ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+      + CORPO[nome] + '</svg>';
+  }
+
+  window.Icones = { svg, tem, NOMES, CAIXA, TRACO };
+}(window));

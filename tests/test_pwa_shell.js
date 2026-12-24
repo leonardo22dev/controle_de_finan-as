@@ -109,8 +109,9 @@ function testarContainers() {
 function testarScripts() {
   grupo('scripts e cache');
 
-  // Ordem de dependência: regras <- dados <- parser <- app.
-  const ordem = ['./regras.js', './dados.js', './parser.js', './app.js']
+  // Ordem de dependência: regras <- dados <- parser <- icones <- app.
+  const ordem = ['./regras.js', './dados.js', './parser.js', './icones.js',
+    './app.js']
     .map((a) => html.indexOf(`src="${a}"`));
   checar('todos os scripts estão no HTML', ordem.every((i) => i >= 0),
     JSON.stringify(ordem));
@@ -119,8 +120,8 @@ function testarScripts() {
 
   // Service worker precisa cachear os arquivos novos, senão o app offline
   // continua servindo a versão sem contas.
-  for (const a of ['./regras.js', './dados.js', './parser.js', './app.js',
-    './styles.css', './index.html']) {
+  for (const a of ['./regras.js', './dados.js', './parser.js', './icones.js',
+    './app.js', './styles.css', './index.html']) {
     checar(`sw cacheia ${a}`, sw.includes(`'${a}'`));
   }
   // A versão do cache tem que ter subido: cache-first serviria o antigo.
