@@ -33,7 +33,8 @@ function carregarApp() {
     + '\n;return { processar, registrar, verSaldo, verFaturas, verOrcamento, D,'
     + ' abrirFolha, fecharFolha, moverMes, ehMesCorrente, renderizar, iso, isoHoje,'
     + ' centavosComDigito, centavosSemDigito, contaLembrada, lembrarConta,'
-    + ' lancarRapido };';
+    + ' lancarRapido,'
+    + ' Icones };';
 
   const dom = criarDomFalso();
 
@@ -831,6 +832,56 @@ function testarInicioConfianca() {
   }
 }
 
+function testarTransacoesConfianca() {
+  grupo('tela de Transacoes na direcao Confianca');
+  const a = carregarApp();
+  const cc = a.D.criarConta({ nome: 'Nubank', tipo: 'corrente' });
+  a.D.registrar({ tipo: 'gasto', valorCentavos: 4590, categoria: 'mercado',
+    descricao: 'feira', data: a.isoHoje(), contaId: cc });
+  a.D.registrar({ tipo: 'receita', valorCentavos: 300000, categoria: 'salario',
+    descricao: 'salario', data: a.isoHoje(), contaId: cc });
+  a.D.transferir({ valorCentavos: 10000, origemId: cc,
+    destinoId: a.D.criarConta({ nome: 'Carteira', tipo: 'dinheiro' }), data: a.isoHoje() });
+  a.renderizar();
+
+  const html = a.dom.porId('transacoes-conteudo').innerHTML;
+  checar('transacoes sem emoji', !/\p{Extended_Pictographic}/u.test(html), html.slice(0, 90));
+  checar('gasto tem icone', html.includes('<svg'));
+  // Receita e transferência são os dois casos que o mapa de 13 não cobria.
+  // O desenho é comparado INTEIRO e dentro da linha dele: os primeiros 40
+  // caracteres são o cabeçalho <svg>, igual em todos os ícones.
+  const linhas = html.split('class="lanc"').slice(1);
+  const linhaDe = (desc) =>
+    linhas.find((l) => l.includes(`class="lanc-desc">${desc}<`)) || '';
+  checar('receita tem icone proprio',
+    linhaDe('salario').includes(a.Icones.svg('salario')));
+  const transf = linhas.find((l) => l.includes('Transferência')) || '';
+  checar('transferencia tem icone proprio',
+    transf.includes(a.Icones.svg('transferencia')));
+
+  // O cabeçalho de dia só existe nesta tela: um por dia, antes dos itens dele.
+  const ontem = new Date(); ontem.setDate(ontem.getDate() - 1);
+  const b = carregarApp();
+  for (const [descricao, data] of [['um', b.isoHoje()], ['dois', b.iso(ontem)],
+    ['tres', b.iso(ontem)]]) {
+    b.D.registrar({ tipo: 'gasto', valorCentavos: 100, categoria: 'mercado', descricao, data });
+  }
+  // No dia 1º "ontem" é do mês anterior e não aparece no mês visível.
+  if (b.iso(ontem).slice(0, 7) === b.isoHoje().slice(0, 7)) {
+    b.renderizar();
+    const roteiro = b.dom.porId('transacoes-conteudo').innerHTML
+      .match(/class="dia-rotulo">[^<]*|class="lanc"/g)
+      .map((t) => (t === 'class="lanc"' ? 'item' : t.split('>')[1]));
+    checar('um cabecalho por dia, antes dos itens dele',
+      roteiro.join() === 'Hoje,item,Ontem,item,item', roteiro.join());
+  }
+
+  // Marca de conta não parte no meio (a 320px "Mastercard Internacional" partia).
+  const css = fs.readFileSync(path.join(PWA, 'styles.css'), 'utf8');
+  const marca = (css.match(/^\.marca \{[^}]*\}/m) || [''])[0];
+  checar('marca fica numa linha so', /white-space:\s*nowrap/.test(marca), marca);
+}
+
 // ---------------------------------------------------------------------------
 
 function main() {
@@ -857,6 +908,7 @@ function main() {
   testarDirecaoConfianca();
   testarPagarCom();
   testarInicioConfianca();
+  testarTransacoesConfianca();
 
   console.log('\n' + '='.repeat(60));
   if (falhas.length) {
