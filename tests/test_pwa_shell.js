@@ -19,6 +19,8 @@ const app = ler('app.js');
 const html = ler('index.html');
 const css = ler('styles.css');
 const sw = ler('sw.js');
+const manifesto = JSON.parse(ler('manifest.json'));
+const gerador = ler('gerar_icones.py');
 
 let passou = 0;
 const falhas = [];
@@ -316,6 +318,42 @@ function testarSistemaVisual() {
     blocoReduz.slice(0, 160));
 }
 
+function testarFonteECromo() {
+  grupo('fonte hospedada e cromo do app instalado');
+
+  // Foco de revisão 5: a fonte é do app, não da rede.
+  checar('fonte servida pelo proprio app',
+    /@font-face/.test(css) && /fontes\/plus-jakarta-sans-400\.woff2/.test(css));
+  checar('sem link para o Google Fonts no HTML',
+    !/fonts\.googleapis\.com|fonts\.gstatic\.com/.test(html));
+  checar('sem @import de fonte no CSS', !/@import/.test(css));
+  checar('cadeia de reserva do sistema',
+    /font-family:[^;]*Plus Jakarta Sans[^;]*system-ui/.test(css));
+  checar('font-display: swap', /font-display:\s*swap/.test(css));
+
+  // Foco de revisão 4
+  for (const p of ['400', '600', '700', '800']) {
+    checar(`sw cacheia o peso ${p}`, sw.includes(`./fontes/plus-jakarta-sans-${p}.woff2`));
+    // Os bytes "wOF2" no começo: página de erro salva com o nome certo passaria.
+    const arquivo = path.join(PWA, 'fontes', `plus-jakarta-sans-${p}.woff2`);
+    checar(`o peso ${p} é um woff2 de verdade`, fs.existsSync(arquivo)
+      && fs.readFileSync(arquivo).subarray(0, 4).toString() === 'wOF2');
+  }
+
+  // Campo de texto não herda a família sozinho: sem isto sai na do sistema.
+  checar('o campo da frase usa a fonte do app',
+    /#entrada\s*\{[^}]*font-family:\s*inherit/.test(css));
+
+  // O cromo do app instalado acompanha o acento.
+  checar('theme-color do HTML e o acento', /content="#1e40af"/i.test(html));
+  checar('manifest usa o acento',
+    manifesto.theme_color.toLowerCase() === '#1e40af');
+  checar('fundo do manifest e o plano claro',
+    manifesto.background_color.toLowerCase() === '#e8edf3');
+  checar('gerar_icones usa o acento novo',
+    /30,\s*64,\s*175/.test(gerador), 'FUNDO ainda em teal');
+}
+
 function testarSemResiduo() {
   grupo('nada do modelo antigo ficou para trás');
 
@@ -345,6 +383,7 @@ function main() {
   testarAchadosDaRevisao();
   testarTema();
   testarSistemaVisual();
+  testarFonteECromo();
   testarSemResiduo();
 
   console.log('\n' + '='.repeat(60));

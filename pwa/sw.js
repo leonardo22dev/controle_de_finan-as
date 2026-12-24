@@ -5,7 +5,7 @@
    A estratégia é cache-first, então sem trocar o nome do cache o aparelho
    continua servindo os arquivos antigos indefinidamente. O activate abaixo
    apaga os caches de versões anteriores. */
-const CACHE = 'gastos-v5';
+const CACHE = 'gastos-v6';
 
 const ARQUIVOS = [
   './',
@@ -16,6 +16,10 @@ const ARQUIVOS = [
   './parser.js',
   './icones.js',
   './app.js',
+  './fontes/plus-jakarta-sans-400.woff2',
+  './fontes/plus-jakarta-sans-600.woff2',
+  './fontes/plus-jakarta-sans-700.woff2',
+  './fontes/plus-jakarta-sans-800.woff2',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',

@@ -3,6 +3,38 @@
    claro sobre #ffffff, escuro sobre #1e1e1e.
    ========================================================================== */
 
+/* A fonte vem junto com o app: o service worker só guarda o que é da mesma
+   origem, então de um servidor de terceiros ela sumiria ao abrir sem rede.
+   Subconjunto latino (cobre o português e o R$); o que faltar cai na reserva. */
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fontes/plus-jakarta-sans-400.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./fontes/plus-jakarta-sans-600.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("./fontes/plus-jakarta-sans-700.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url("./fontes/plus-jakarta-sans-800.woff2") format("woff2");
+}
+
 :root {
   color-scheme: light;
 
@@ -107,7 +139,8 @@ body {
   flex-direction: column;
   background: var(--plano);
   color: var(--tinta);
-  font: var(--t-md)/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: var(--t-md)/1.5 sans-serif;
+  font-family: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -216,7 +249,7 @@ main {
 
 .saldo-rotulo { font-size: var(--t-sm); color: var(--tinta-2); }
 
-/* Figura-herói: sans do sistema, figuras proporcionais (nada de tabular). */
+/* Figura-herói: figuras proporcionais (nada de tabular). */
 .saldo-valor {
   font-size: var(--t-2xl);
   font-weight: 700;
@@ -227,9 +260,11 @@ main {
 
 .pilulas { display: grid; grid-template-columns: 1fr 1fr; gap: .55rem; }
 
+/* Recuo e vão curtos: a Plus Jakarta Sans é mais larga que a fonte do sistema
+   e, com folga maior, "R$ 98.765,43" quebrava em duas linhas a 360px. */
 .pilula {
-  display: flex; align-items: center; gap: .5rem;
-  padding: .6rem .7rem;
+  display: flex; align-items: center; gap: .4rem;
+  padding: .6rem .5rem;
   border-radius: 12px;
 }
 .pilula.entra { background: var(--receita-bg); }
@@ -459,6 +494,7 @@ main {
   color: var(--tinta);
   border: 1px solid var(--borda);
   border-radius: 22px;
+  font-family: inherit;    /* campo de texto não herda a família sozinho */
   font-size: var(--t-lg);  /* < 16px faz o iOS dar zoom ao focar */
 }
 #entrada:focus { outline: 2px solid var(--marca); outline-offset: -1px; }

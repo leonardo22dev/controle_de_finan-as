@@ -11,7 +11,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 DESTINO = Path(__file__).parent / "icons"
-FUNDO = (15, 118, 110)      # #0f766e, mesmo teal do tema
+FUNDO = (30, 64, 175)       # #1e40af, o acento do app (--marca)
 BARRA = (255, 255, 255)
 
 # Alturas relativas das barras (fração da área útil), da esquerda para a direita.
