@@ -10,6 +10,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { razao, lerTokens } = require('./contraste');
 
 const PWA = path.join(__dirname, '..', 'pwa');
 const ler = (a) => fs.readFileSync(path.join(PWA, a), 'utf8');
@@ -198,6 +199,95 @@ function testarTema() {
     css.includes('@media (prefers-color-scheme: dark)'));
 }
 
+function testarSistemaVisual() {
+  grupo('tokens do sistema visual');
+
+  const claro = lerTokens(css, 'claro');
+  const escuro = lerTokens(css, 'escuro');
+
+  const NOVOS = ['--plano', '--marca', '--marca-forte', '--marca-tinta',
+    '--escuro', '--escuro-tinta', '--escuro-fraca', '--tinta', '--tinta-2',
+    '--tinta-fraca', '--sombra-1', '--sombra-2', '--sombra-acao',
+    '--t-micro', '--t-xs', '--t-sm', '--t-md', '--t-lg', '--t-xl', '--t-2xl',
+    '--t-3xl', '--t-4xl', '--e1', '--e2', '--e3', '--e4', '--e5', '--e6', '--e7',
+    '--raio-sm', '--raio', '--raio-lg', '--raio-pill'];
+
+  // Token esquecido em um tema herda cor pensada para o outro fundo.
+  for (const t of NOVOS) {
+    checar(`${t} existe no claro`, claro[t] !== undefined, JSON.stringify(claro[t]));
+  }
+  // O escuro herda o claro como base, então "existe" não basta: o valor precisa
+  // ser outro.
+  for (const t of ['--plano', '--marca', '--marca-forte', '--marca-tinta',
+    '--tinta', '--tinta-2', '--tinta-fraca', '--sombra-1', '--sombra-2',
+    '--sombra-acao']) {
+    checar(`${t} tem valor proprio no escuro`,
+      escuro[t] !== undefined && escuro[t] !== claro[t], JSON.stringify(escuro[t]));
+  }
+
+  // A afirmação de 4,5:1 vira teste.
+  for (const [tinta, piso] of [['--tinta', 4.5], ['--tinta-2', 4.5], ['--tinta-fraca', 4.5]]) {
+    const r = razao(claro[tinta], '#ffffff');
+    checar(`${tinta} passa ${piso}:1 sobre branco`, r >= piso, r.toFixed(2) + ':1');
+    const re = razao(escuro[tinta], '#1e1e1e');
+    checar(`${tinta} passa ${piso}:1 sobre #1e1e1e`, re >= piso, re.toFixed(2) + ':1');
+  }
+  for (const [nome, tema, tinta, fundo] of [
+    ['texto sobre o acento', claro, '--marca-tinta', '--marca'],
+    ['texto sobre o acento (escuro)', escuro, '--marca-tinta', '--marca'],
+    ['texto sobre o painel escuro', claro, '--escuro-tinta', '--escuro'],
+    ['rotulo sobre o painel escuro', claro, '--escuro-fraca', '--escuro'],
+    ['texto sobre o painel escuro (escuro)', escuro, '--escuro-tinta', '--escuro'],
+    ['rotulo sobre o painel escuro (escuro)', escuro, '--escuro-fraca', '--escuro'],
+  ]) {
+    // Token ausente conta como reprovado, sem derrubar a suíte.
+    const r = tema[tinta] && tema[fundo] ? razao(tema[tinta], tema[fundo]) : 0;
+    checar(`${nome} passa 4,5:1`, r >= 4.5, r.toFixed(2) + ':1');
+  }
+
+  // O acento de ação e a cor da primeira categoria não podem se confundir.
+  checar('acento e --s1 se separam por luminosidade',
+    razao(claro['--marca'], claro['--s1']) >= 1.6,
+    razao(claro['--marca'], claro['--s1']).toFixed(2));
+
+  // A superfície e os slots categóricos não mudaram.
+  checar('superficie clara continua branca', claro['--superficie'] === '#ffffff');
+  checar('superficie escura continua #1e1e1e', escuro['--superficie'] === '#1e1e1e');
+  checar('slots categoricos intactos',
+    claro['--s1'] === '#2a78d6' && claro['--s2'] === '#eb6834'
+    && claro['--s3'] === '#1baf7a' && claro['--s4'] === '#eda100');
+
+  // Guarda permanente: todo tamanho de letra sai da escala, inclusive o que
+  // vier escrito no atalho `font:`.
+  const avulsos = [];
+  const semComentarios = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const [, seletor, corpo] of semComentarios.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    for (const decl of corpo.split(';').map((d) => d.trim())) {
+      const tamanho = /^font-size\s*:/.test(decl)
+        && !/^font-size\s*:\s*var\(--t-[a-z0-9]+\)$/.test(decl);
+      const atalho = /^font\s*:/.test(decl)
+        && !/^font\s*:\s*(inherit$|([a-z0-9]+\s+)*var\(--t-[a-z0-9]+\))/.test(decl);
+      if (tamanho || atalho) avulsos.push(`${seletor.trim()} { ${decl} }`);
+    }
+  }
+  checar('nenhum font-size fora da escala', avulsos.length === 0,
+    'use var(--t-*) em vez de: ' + JSON.stringify(avulsos));
+
+  // Movimento.
+  checar('ha transicao em estado tocavel',
+    /transition:[^;]*(140|160)ms/.test(css), 'nenhuma transicao de 160ms');
+  checar('a troca de passo tem sua propria duracao',
+    /transition:[^;]*220ms/.test(css));
+  // Nada pode entrar na tela invisivel esperando animacao, e tudo para quando a
+  // pessoa pede menos movimento.
+  checar('movimento encerrado em prefers-reduced-motion',
+    /@media \(prefers-reduced-motion: reduce\)/.test(css));
+  const blocoReduz = css.slice(css.indexOf('prefers-reduced-motion'));
+  checar('a reducao zera transicao e animacao',
+    /transition:\s*none/.test(blocoReduz) && /animation:\s*none/.test(blocoReduz),
+    blocoReduz.slice(0, 160));
+}
+
 function testarSemResiduo() {
   grupo('nada do modelo antigo ficou para trás');
 
@@ -226,6 +316,7 @@ function main() {
   testarClassesTemEstilo();
   testarAchadosDaRevisao();
   testarTema();
+  testarSistemaVisual();
   testarSemResiduo();
 
   console.log('\n' + '='.repeat(60));

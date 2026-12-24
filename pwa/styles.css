@@ -6,15 +6,20 @@
 :root {
   color-scheme: light;
 
-  --plano:        #f2f4f7;   /* fundo da página */
+  --plano:        #e8edf3;   /* fundo da página */
   --superficie:   #ffffff;   /* cards */
   --borda:        rgba(11, 11, 11, .10);
-  --tinta:        #0b0b0b;
-  --tinta-2:      #52514e;
-  --tinta-fraca:  #898781;
+  --tinta:        #0f172a;
+  --tinta-2:      #475569;
+  --tinta-fraca:  #5b6b7f;
 
-  --marca:        #0f766e;   /* chrome: nav ativa, FAB */
+  --marca:        #1e40af;   /* acento de ação: nav ativa, FAB, botões */
+  --marca-forte:  #1e3a8a;   /* pressionado */
   --marca-tinta:  #ffffff;
+
+  --escuro:       #0b1220;   /* painel do valor */
+  --escuro-tinta: #f1f5f9;
+  --escuro-fraca: #94a3b8;
 
   --receita:      #006300;   /* texto de entrada (contraste de texto) */
   --receita-bg:   #e8f5e9;
@@ -29,8 +34,21 @@
   --aviso:        #8a6200;   /* atenção: orçamento perto do limite */
   --aviso-bg:     #fff7e0;
 
-  --sombra: 0 1px 2px rgb(16 24 40 / .06), 0 1px 3px rgb(16 24 40 / .10);
-  --raio: 16px;
+  --sombra-1:    0 1px 2px rgb(15 23 42 / .06), 0 1px 3px rgb(15 23 42 / .10);  /* cartão */
+  --sombra-2:    0 -6px 28px rgb(15 23 42 / .22);                              /* folha */
+  --sombra-acao: 0 4px 14px rgb(30 64 175 / .40);                              /* botão principal */
+
+  /* Escala de tipo. */
+  --t-micro: 11px;  --t-xs:  12px;  --t-sm:  13px;
+  --t-md:    15px;  --t-lg:  17px;  --t-xl:  20px;
+  --t-2xl:   26px;  --t-3xl: 34px;  --t-4xl: 44px;
+
+  /* Espaço. */
+  --e1: 4px;   --e2: 8px;   --e3: 12px;  --e4: 16px;
+  --e5: 20px;  --e6: 24px;  --e7: 32px;
+
+  /* Raio. */
+  --raio-sm: 8px;  --raio: 14px;  --raio-lg: 20px;  --raio-pill: 999px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -40,12 +58,17 @@
     --plano:        #121212;
     --superficie:   #1e1e1e;
     --borda:        rgba(255, 255, 255, .10);
-    --tinta:        #ffffff;
-    --tinta-2:      #c3c2b7;
-    --tinta-fraca:  #898781;
+    --tinta:        #f1f5f9;
+    --tinta-2:      #cbd5e1;
+    --tinta-fraca:  #94a3b8;
 
-    --marca:        #14b8a6;
-    --marca-tinta:  #052e2b;
+    --marca:        #60a5fa;
+    --marca-forte:  #93c5fd;   /* no escuro o pressionado clareia */
+    --marca-tinta:  #0b1220;
+
+    --escuro:       #0b1220;
+    --escuro-tinta: #f1f5f9;
+    --escuro-fraca: #94a3b8;
 
     --aviso:        #f0b429;
     --aviso-bg:     #2d2410;
@@ -60,7 +83,11 @@
     --s5: #d55181;  --s6: #008300;  --s7: #9085e9;  --s8: #e66767;
     --s-outros: #898781;
 
-    --sombra: none;
+    /* Plano e superfície quase não se distinguem aqui: a sombra precisa ser
+       bem mais densa que no claro para o cartão não sumir. */
+    --sombra-1:    0 1px 2px rgb(0 0 0 / .50), 0 2px 8px rgb(0 0 0 / .40);
+    --sombra-2:    0 -8px 32px rgb(0 0 0 / .65);
+    --sombra-acao: 0 4px 16px rgb(96 165 250 / .28);
   }
 }
 
@@ -73,7 +100,7 @@ body {
   flex-direction: column;
   background: var(--plano);
   color: var(--tinta);
-  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: var(--t-md)/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -100,7 +127,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   width: 2.2rem; height: 2.2rem;
   border-radius: 50%;
   color: var(--tinta-2);
-  font-size: 1.1rem;
+  font-size: var(--t-lg);
 }
 .mes-nav button:active { background: var(--plano); }
 
@@ -108,7 +135,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   min-width: 8.5rem;
   text-align: center;
   font-weight: 600;
-  font-size: .95rem;
+  font-size: var(--t-md);
   text-transform: capitalize;
 }
 
@@ -117,7 +144,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   width: 2.2rem; height: 2.2rem;
   border-radius: 50%;
   color: var(--tinta-2);
-  font-size: 1rem;
+  font-size: var(--t-lg);
 }
 .topo-acoes button:active { background: var(--plano); }
 
@@ -144,7 +171,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   padding: .7rem .8rem;
   border-radius: 8px;
   text-align: left;
-  font-size: .9rem;
+  font-size: var(--t-md);
 }
 #menu button:active { background: var(--plano); }
 #menu .perigo { color: var(--despesa); }
@@ -164,14 +191,14 @@ main {
   background: var(--superficie);
   border: 1px solid var(--borda);
   border-radius: var(--raio);
-  box-shadow: var(--sombra);
+  box-shadow: var(--sombra-1);
   padding: 1rem;
   margin-bottom: .75rem;
 }
 
 .card-titulo {
   margin: 0 0 .85rem;
-  font-size: .78rem;
+  font-size: var(--t-xs);
   font-weight: 600;
   letter-spacing: .06em;
   text-transform: uppercase;
@@ -180,11 +207,11 @@ main {
 
 /* --------------------------------------------------------------- saldo --- */
 
-.saldo-rotulo { font-size: .82rem; color: var(--tinta-2); }
+.saldo-rotulo { font-size: var(--t-sm); color: var(--tinta-2); }
 
 /* Figura-herói: sans do sistema, figuras proporcionais (nada de tabular). */
 .saldo-valor {
-  font-size: 2.1rem;
+  font-size: var(--t-3xl);
   font-weight: 700;
   line-height: 1.15;
   letter-spacing: -.02em;
@@ -205,15 +232,15 @@ main {
   width: 1.6rem; height: 1.6rem;
   display: grid; place-items: center;
   border-radius: 50%;
-  font-size: .8rem;
+  font-size: var(--t-sm);
   background: var(--superficie);
 }
 .pilula.entra .seta { color: var(--receita); }
 .pilula.sai   .seta { color: var(--despesa); }
 
 .pilula-txt { display: flex; flex-direction: column; min-width: 0; }
-.pilula-rot { font-size: .72rem; color: var(--tinta-2); }
-.pilula-val { font-weight: 600; font-size: .95rem; }
+.pilula-rot { font-size: var(--t-xs); color: var(--tinta-2); }
+.pilula-val { font-weight: 600; font-size: var(--t-md); }
 .pilula.entra .pilula-val { color: var(--receita); }
 .pilula.sai   .pilula-val { color: var(--despesa); }
 
@@ -223,8 +250,8 @@ main {
   display: flex; align-items: baseline; justify-content: space-between;
   margin-bottom: .7rem;
 }
-.total-valor { font-size: 1.4rem; font-weight: 700; letter-spacing: -.01em; }
-.total-nota { font-size: .75rem; color: var(--tinta-fraca); }
+.total-valor { font-size: var(--t-xl); font-weight: 700; letter-spacing: -.01em; }
+.total-nota { font-size: var(--t-xs); color: var(--tinta-fraca); }
 
 /* Barra empilhada: composição de relance. Vãos de 2px na cor da superfície
    separam os segmentos — sem contorno em volta das marcas. */
@@ -253,18 +280,18 @@ main {
 
 .ponto { width: 10px; height: 10px; border-radius: 3px; }
 
-.cat-nome { font-size: .9rem; }
-.cat-qtd { font-size: .75rem; color: var(--tinta-fraca); }
+.cat-nome { font-size: var(--t-md); }
+.cat-qtd { font-size: var(--t-xs); color: var(--tinta-fraca); }
 
 .cat-num { text-align: right; }
-.cat-valor { font-weight: 600; font-size: .9rem; font-variant-numeric: tabular-nums; }
-.cat-pct { font-size: .75rem; color: var(--tinta-fraca); font-variant-numeric: tabular-nums; }
+.cat-valor { font-weight: 600; font-size: var(--t-md); font-variant-numeric: tabular-nums; }
+.cat-pct { font-size: var(--t-xs); color: var(--tinta-fraca); font-variant-numeric: tabular-nums; }
 
 /* ---------------------------------------------------------- lançamentos --- */
 
 .dia-rotulo {
   margin: 1rem .25rem .4rem;
-  font-size: .75rem;
+  font-size: var(--t-xs);
   font-weight: 600;
   color: var(--tinta-fraca);
   text-transform: uppercase;
@@ -281,6 +308,7 @@ main {
   border-top: 1px solid var(--borda);
   width: 100%;
   text-align: left;
+  transition: background-color 160ms ease;
 }
 .lanc:first-of-type { border-top: 0; }
 
@@ -289,20 +317,20 @@ main {
   display: grid; place-items: center;
   border-radius: 10px;
   background: var(--plano);
-  font-size: 1rem;
+  font-size: var(--t-lg);
 }
-.lanc-desc { font-size: .92rem; overflow-wrap: anywhere; }
-.lanc-cat { font-size: .75rem; color: var(--tinta-fraca); }
-.lanc-valor { font-weight: 600; font-size: .95rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lanc-desc { font-size: var(--t-md); overflow-wrap: anywhere; }
+.lanc-cat { font-size: var(--t-xs); color: var(--tinta-fraca); }
+.lanc-valor { font-weight: 600; font-size: var(--t-md); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lanc-valor.entra { color: var(--receita); }
 
 .vazio {
   padding: 2.5rem 1rem;
   text-align: center;
   color: var(--tinta-fraca);
-  font-size: .9rem;
+  font-size: var(--t-md);
 }
-.vazio strong { display: block; color: var(--tinta-2); margin-bottom: .3rem; font-size: 1rem; }
+.vazio strong { display: block; color: var(--tinta-2); margin-bottom: .3rem; font-size: var(--t-lg); }
 
 /* =========================================================== navegação === */
 
@@ -322,9 +350,9 @@ main {
   display: flex; flex-direction: column; align-items: center; gap: .1rem;
   padding: .55rem 0 .5rem;
   color: var(--tinta-fraca);
-  font-size: .68rem;
+  font-size: var(--t-micro);
 }
-.nav-item .ico { font-size: 1.15rem; line-height: 1; }
+.nav-item .ico { font-size: var(--t-lg); line-height: 1; }
 .nav-item[aria-current="page"] { color: var(--marca); font-weight: 600; }
 
 .fab {
@@ -336,9 +364,9 @@ main {
   border-radius: 50%;
   background: var(--marca);
   color: var(--marca-tinta);
-  font-size: 1.6rem;
+  font-size: var(--t-2xl);
   display: grid; place-items: center;
-  box-shadow: 0 4px 14px rgb(15 118 110 / .4);
+  box-shadow: var(--sombra-acao);
 }
 .fab:active { filter: brightness(.92); }
 
@@ -358,7 +386,7 @@ main {
   background: var(--superficie);
   border-radius: 20px 20px 0 0;
   padding: .9rem .9rem calc(env(safe-area-inset-bottom) + .9rem);
-  box-shadow: 0 -6px 28px rgb(16 24 40 / .22);
+  box-shadow: var(--sombra-2);
   animation: sobe .2s ease-out;
   /* A grade (4 linhas de 72px) e o teclado (4 de 56px) fizeram a folha passar
      de 500px. Sem teto e sem rolagem, o excedente sai pela borda de cima num
@@ -371,7 +399,13 @@ main {
 .folha[hidden] { display: none; }
 
 @keyframes sobe { from { transform: translateY(100%); } to { transform: none; } }
-@media (prefers-reduced-motion: reduce) { .folha { animation: none; } }
+
+/* Troca de passo (grade <-> valor). Só desloca, nunca esconde: sem suporte a
+   @starting-style ou com movimento reduzido, o passo aparece direto. */
+#passo-grade, #passo-valor { transition: transform 220ms ease-out; }
+@starting-style {
+  #passo-grade, #passo-valor { transform: translateX(12px); }
+}
 
 .puxador {
   width: 2.5rem; height: 4px;
@@ -391,20 +425,20 @@ main {
 .bolha {
   padding: .65rem .8rem;
   border-radius: 14px;
-  font-size: .9rem;
+  font-size: var(--t-md);
   max-width: 92%;
 }
 .bolha.eu { align-self: flex-end; background: var(--marca); color: var(--marca-tinta); }
 .bolha.bot { align-self: flex-start; background: var(--plano); }
-.bolha .sub { display: block; color: var(--tinta-fraca); font-size: .8rem; }
-.bolha.eu .sub { color: rgb(255 255 255 / .8); }
+.bolha .sub { display: block; color: var(--tinta-fraca); font-size: var(--t-sm); }
+.bolha.eu .sub { color: var(--marca-tinta); }
 
 .dicas { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .7rem; }
 .dica {
   padding: .35rem .6rem;
   border: 1px solid var(--borda);
   border-radius: 999px;
-  font-size: .78rem;
+  font-size: var(--t-xs);
   color: var(--tinta-2);
 }
 .dica:active { background: var(--plano); }
@@ -418,7 +452,7 @@ main {
   color: var(--tinta);
   border: 1px solid var(--borda);
   border-radius: 22px;
-  font-size: 16px;         /* < 16px faz o iOS dar zoom ao focar */
+  font-size: var(--t-lg);  /* < 16px faz o iOS dar zoom ao focar */
 }
 #entrada:focus { outline: 2px solid var(--marca); outline-offset: -1px; }
 
@@ -428,7 +462,7 @@ main {
   border-radius: 50%;
   background: var(--marca);
   color: var(--marca-tinta);
-  font-size: 1.05rem;
+  font-size: var(--t-lg);
 }
 
 
@@ -448,9 +482,9 @@ main {
 }
 .conta-linha:last-of-type { border-bottom: 0; }
 
-.conta-icone { font-size: 1.15rem; text-align: center; }
-.conta-nome { font-weight: 600; font-size: .95rem; }
-.conta-tipo { font-size: .75rem; color: var(--tinta-fraca); }
+.conta-icone { font-size: var(--t-lg); text-align: center; }
+.conta-nome { font-weight: 600; font-size: var(--t-md); }
+.conta-tipo { font-size: var(--t-xs); color: var(--tinta-fraca); }
 
 .conta-valor {
   font-variant-numeric: tabular-nums;
@@ -469,10 +503,10 @@ main {
   margin-top: .6rem;
   padding-top: .6rem;
   border-top: 1px solid var(--borda);
-  font-size: .8rem;
+  font-size: var(--t-sm);
   color: var(--tinta-2);
 }
-.conta-total strong { font-size: 1rem; font-variant-numeric: tabular-nums; }
+.conta-total strong { font-size: var(--t-lg); font-variant-numeric: tabular-nums; }
 
 /* -------------------------------------------------------------- faturas */
 
@@ -486,8 +520,8 @@ main {
 }
 .fatura-linha:last-child { border-bottom: 0; }
 
-.fatura-cartao { font-weight: 600; font-size: .95rem; }
-.fatura-venc { font-size: .75rem; color: var(--tinta-fraca); }
+.fatura-cartao { font-weight: 600; font-size: var(--t-md); }
+.fatura-venc { font-size: var(--t-xs); color: var(--tinta-fraca); }
 .fatura-valor {
   font-variant-numeric: tabular-nums;
   font-weight: 650;
@@ -501,7 +535,7 @@ main {
   border-radius: 999px;
   padding: .3rem .7rem;
   font: inherit;
-  font-size: .8rem;
+  font-size: var(--t-sm);
   font-weight: 600;
   cursor: pointer;
   min-height: 32px;
@@ -520,9 +554,9 @@ main {
   gap: .6rem;
   margin-bottom: .35rem;
 }
-.orc-nome { font-weight: 600; font-size: .9rem; }
-.orc-num { font-variant-numeric: tabular-nums; font-size: .85rem; white-space: nowrap; }
-.orc-de { color: var(--tinta-fraca); font-size: .78rem; }
+.orc-nome { font-weight: 600; font-size: var(--t-md); }
+.orc-num { font-variant-numeric: tabular-nums; font-size: var(--t-sm); white-space: nowrap; }
+.orc-de { color: var(--tinta-fraca); font-size: var(--t-xs); }
 
 .orc-trilho {
   height: 8px;
@@ -541,7 +575,7 @@ main {
 .orc-barra.alerta   { background: var(--aviso); }
 .orc-barra.estourou { background: var(--despesa); }
 
-.orc-nota { margin-top: .25rem; font-size: .75rem; color: var(--tinta-fraca); }
+.orc-nota { margin-top: .25rem; font-size: var(--t-xs); color: var(--tinta-fraca); }
 .orc-nota.alerta   { color: var(--aviso); font-weight: 600; }
 .orc-nota.estourou { color: var(--despesa); font-weight: 600; }
 
@@ -557,7 +591,7 @@ main {
   padding: .05rem .35rem;
   border: 1px solid var(--borda);
   border-radius: 999px;
-  font-size: .68rem;
+  font-size: var(--t-micro);
   color: var(--tinta-2);
   vertical-align: .05em;
 }
@@ -576,13 +610,13 @@ main {
 
 .folha-titulo {
   margin: 0 0 .8rem;
-  font-size: 1.05rem;
+  font-size: var(--t-lg);
   font-weight: 650;
 }
 
 .form-sec {
   margin: 1.1rem 0 .5rem;
-  font-size: .72rem;
+  font-size: var(--t-xs);
   text-transform: uppercase;
   letter-spacing: .07em;
   color: var(--tinta-fraca);
@@ -593,16 +627,16 @@ main {
 .campo > span {
   display: block;
   margin-bottom: .25rem;
-  font-size: .8rem;
+  font-size: var(--t-sm);
   color: var(--tinta-2);
 }
 .campo input,
 .campo select {
   width: 100%;
   box-sizing: border-box;
-  /* 16px evita o zoom automático do Safari ao focar o campo. */
+  /* Abaixo de 16px o Safari dá zoom ao focar o campo; --t-lg fica acima. */
   font: inherit;
-  font-size: 16px;
+  font-size: var(--t-lg);
   padding: .6rem .7rem;
   border: 1px solid var(--borda);
   border-radius: 10px;
@@ -618,7 +652,7 @@ main {
 
 .form-dica {
   margin: .4rem 0 .8rem;
-  font-size: .78rem;
+  font-size: var(--t-xs);
   color: var(--tinta-fraca);
   line-height: 1.45;
 }
@@ -629,7 +663,7 @@ main {
   border-radius: 10px;
   background: var(--despesa-bg);
   color: var(--despesa);
-  font-size: .82rem;
+  font-size: var(--t-sm);
   font-weight: 600;
 }
 .form-erro[hidden] { display: none; }
@@ -646,6 +680,7 @@ main {
   font-weight: 650;
   cursor: pointer;
   min-height: 48px;
+  transition: filter 160ms ease, opacity 160ms ease;
 }
 .btn-principal:active { filter: brightness(.94); }
 
@@ -656,7 +691,7 @@ main {
   gap: .6rem;
   padding: .5rem 0;
   border-bottom: 1px solid var(--borda);
-  font-size: .9rem;
+  font-size: var(--t-md);
 }
 .form-conta:last-child { border-bottom: 0; }
 
@@ -665,7 +700,7 @@ main {
   background: none;
   color: var(--tinta-fraca);
   font: inherit;
-  font-size: .78rem;
+  font-size: var(--t-xs);
   text-decoration: underline;
   cursor: pointer;
   padding: .3rem;
@@ -698,14 +733,15 @@ main {
   color: var(--tinta);
   font: inherit;
   cursor: pointer;
+  transition: background-color 160ms ease;
 }
 .tile-cat:active { background: var(--superficie); }
 .tile-cat:focus-visible { outline: 2px solid var(--marca); outline-offset: 1px; }
 
-.tile-icone { font-size: 1.35rem; line-height: 1; }
+.tile-icone { font-size: var(--t-xl); line-height: 1; }
 
 .tile-nome {
-  font-size: .72rem;
+  font-size: var(--t-xs);
   font-weight: 600;
   line-height: 1.15;
   text-align: center;
@@ -730,18 +766,18 @@ main {
   background: none;
   color: var(--tinta-2);
   font: inherit;
-  font-size: .9rem;
+  font-size: var(--t-md);
   cursor: pointer;
   padding: .4rem .2rem;
   min-height: 44px;
 }
 
-.valor-cat { font-weight: 650; font-size: .95rem; }
+.valor-cat { font-weight: 650; font-size: var(--t-md); }
 
 .valor-visor {
   /* Tabular para o número não dançar a cada dígito. */
   font-variant-numeric: tabular-nums;
-  font-size: 2.1rem;
+  font-size: var(--t-3xl);
   font-weight: 700;
   text-align: right;
   padding: .5rem .2rem .9rem;
@@ -762,17 +798,18 @@ main {
   background: var(--plano);
   color: var(--tinta);
   font: inherit;
-  font-size: 1.3rem;
+  font-size: var(--t-xl);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
+  transition: background-color 160ms ease;
 }
 .tecla:active { background: var(--superficie); }
 .tecla:focus-visible { outline: 2px solid var(--marca); outline-offset: 1px; }
 
 /* C e ⌫ ficam visivelmente secundárias: são as duas que a pessoa não quer
    acertar por engano. */
-.tecla-aux { font-size: 1.1rem; color: var(--tinta-2); background: transparent; }
+.tecla-aux { font-size: var(--t-lg); color: var(--tinta-2); background: transparent; }
 
 .btn-principal[disabled] {
   opacity: .45;
@@ -796,12 +833,13 @@ main {
   border-radius: 999px;
   padding: .5rem .85rem;
   font: inherit;
-  font-size: .8rem;
+  font-size: var(--t-sm);
   font-weight: 600;
   cursor: pointer;
   /* 44px porque este chip decide para onde o dinheiro vai: errar o toque aqui
      manda o gasto para a conta errada. */
   min-height: 44px;
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
 }
 /* A marcada se distingue por mais que a cor — o peso do texto muda junto, para
    a diferença sobreviver em tela sem cor fiel ou em modo de alto contraste. */
@@ -819,10 +857,18 @@ main {
    anunciariam "Valor do gasto" a cada tecla em vez do valor. */
 .valor-rotulo {
   text-align: right;
-  font-size: .72rem;
+  font-size: var(--t-xs);
   text-transform: uppercase;
   letter-spacing: .07em;
   color: var(--tinta-fraca);
   font-weight: 650;
   padding: .3rem .2rem 0;
+}
+
+/* Movimento reduzido. Fica no fim do arquivo para valer sobre tudo acima. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition: none !important;
+    animation: none !important;
+  }
 }
