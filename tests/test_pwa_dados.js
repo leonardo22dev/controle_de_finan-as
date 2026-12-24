@@ -421,6 +421,51 @@ function testarOrcamento() {
     criarDados(store).orcamentos().length === 1);
 }
 
+function testarCategoriasMaisUsadas() {
+  grupo('categorias mais usadas');
+  const { D, cc } = cenario();
+
+  checar('sem historico devolve a ordem fixa',
+    igual(D.categoriasMaisUsadas('2026-01-01', '2026-12-31'), D.ORDEM_PADRAO),
+    JSON.stringify(D.categoriasMaisUsadas('2026-01-01', '2026-12-31')));
+  checar('sempre devolve as 11',
+    D.categoriasMaisUsadas('2026-01-01', '2026-12-31').length === 11,
+    String(D.categoriasMaisUsadas('2026-01-01', '2026-12-31').length));
+
+  // Tres lancamentos de lazer e um de mercado -> lazer na frente.
+  // Lazer e o 6o da ordem fixa e mercado o 1o: so a frequencia explica a troca.
+  for (const d of ['2026-03-01', '2026-03-02', '2026-03-03']) {
+    D.registrar({ tipo: 'gasto', valorCentavos: 1000, categoria: 'lazer',
+      descricao: 'x', data: d, contaId: cc });
+  }
+  D.registrar({ tipo: 'gasto', valorCentavos: 9000, categoria: 'mercado',
+    descricao: 'y', data: '2026-03-04', contaId: cc });
+
+  const ordem = D.categoriasMaisUsadas('2026-03-01', '2026-03-31');
+  checar('mais frequente vem primeiro', ordem[0] === 'lazer', ordem[0]);
+  checar('conta frequencia, nao valor', ordem[1] === 'mercado', ordem[1]);
+  checar('categoria sem uso continua na lista', ordem.includes('saude'));
+  checar('nenhuma categoria repetida', new Set(ordem).size === ordem.length);
+
+  checar('gasto fora do periodo nao reordena',
+    D.categoriasMaisUsadas('2026-05-01', '2026-05-31')[0] === 'mercado',
+    D.categoriasMaisUsadas('2026-05-01', '2026-05-31')[0]);
+
+  // Transferencia nao e gasto e nao pode reordenar nada.
+  const carteira = D.criarConta({ nome: 'Carteira', tipo: 'dinheiro' });
+  D.transferir({ valorCentavos: 50000, origemId: cc, destinoId: carteira,
+    data: '2026-03-05' });
+  checar('transferencia nao entra na ordem',
+    !D.categoriasMaisUsadas('2026-03-01', '2026-03-31').includes('transferencia'));
+
+  // Receita tambem nao: a grade so lanca despesa.
+  D.registrar({ tipo: 'receita', valorCentavos: 300000, categoria: 'salario',
+    descricao: 'salario', data: '2026-03-06', contaId: cc });
+  checar('receita nao entra na ordem',
+    !D.categoriasMaisUsadas('2026-03-01', '2026-03-31').includes('salario'));
+}
+
+
 function testarPersistencia() {
   grupo('persistência');
   const store = armazenamentoFalso();
@@ -465,6 +510,7 @@ function main() {
   testarFatura();
   testarApagar();
   testarOrcamento();
+  testarCategoriasMaisUsadas();
   testarPersistencia();
 
   console.log('\n' + '='.repeat(60));

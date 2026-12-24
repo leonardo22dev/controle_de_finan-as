@@ -16,6 +16,14 @@
   const VERSAO = 2;
   const TIPOS_CONTA = ['corrente', 'dinheiro', 'poupanca', 'cartao'];
 
+  /* Ordem em que as categorias aparecem na grade quando não há histórico para
+     ordenar — e critério de desempate quando há. Da mais provável para a menos,
+     pelo uso cotidiano. */
+  const ORDEM_PADRAO = [
+    'mercado', 'alimentacao', 'transporte', 'moradia', 'saude', 'lazer',
+    'compras', 'assinaturas', 'educacao', 'servicos', 'outros',
+  ];
+
   const R = window.Regras;
 
   /* ------------------------------------------------------------- datas --- */
@@ -424,6 +432,29 @@
       });
     }
 
+    /* Categorias de despesa na ordem em que a grade deve mostrá-las: as mais
+       usadas no período primeiro, desempate pela ordem fixa. Devolve sempre as
+       11, para que a grade nunca nasça vazia nem esconda categoria.
+
+       Conta FREQUÊNCIA, não valor: quem compra no mercado uma vez por mês e
+       almoça fora toda semana quer "alimentação" na frente, mesmo que o
+       mercado custe mais. A grade serve ao toque, não ao relatório. */
+    function categoriasMaisUsadas(inicio, fim) {
+      const contagem = new Map();
+      for (const l of dados.lancamentos) {
+        if (l.tipo !== 'gasto') continue;      // transferência e receita fora
+        if (!noIntervalo(l, inicio, fim)) continue;
+        contagem.set(l.categoria, (contagem.get(l.categoria) || 0) + 1);
+      }
+
+      return [...ORDEM_PADRAO].sort((a, b) => {
+        const qa = contagem.get(a) || 0;
+        const qb = contagem.get(b) || 0;
+        if (qa !== qb) return qb - qa;
+        return ORDEM_PADRAO.indexOf(a) - ORDEM_PADRAO.indexOf(b);
+      });
+    }
+
     /* ----------------------------------------------------- orçamento --- */
 
     /* A partir de quanto a pessoa precisa ser avisada. 80% é cedo o bastante
@@ -499,7 +530,7 @@
       // lançamentos
       registrar, transferir, obterLancamento, apagarId, apagarUltimo, apagarGrupo,
       // consultas
-      total, porCategoria, doIntervalo,
+      total, porCategoria, doIntervalo, categoriasMaisUsadas, ORDEM_PADRAO,
       // cartão
       totalFatura, itensFatura, faturaPaga, faturasEmAberto, pagarFatura,
       // orçamento
