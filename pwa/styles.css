@@ -5,7 +5,9 @@
 
 /* A fonte vem junto com o app: o service worker só guarda o que é da mesma
    origem, então de um servidor de terceiros ela sumiria ao abrir sem rede.
-   Subconjunto latino (cobre o português e o R$); o que faltar cai na reserva. */
+   Subconjunto latino (cobre o português e o R$); o que faltar cai na reserva.
+   Licença SIL OFL 1.1 e copyright em fontes/OFL.txt; tem que ir junto com os
+   arquivos em toda distribuição. */
 @font-face {
   font-family: "Plus Jakarta Sans";
   font-style: normal;
@@ -258,7 +260,9 @@ main {
   margin: .1rem 0 .9rem;
 }
 
-.pilulas { display: grid; grid-template-columns: 1fr 1fr; gap: .55rem; }
+/* Lado a lado em partes iguais. Se um valor enorme não couber assim a 320px,
+   a segunda pílula desce em vez de empurrar o cartão para fora da tela. */
+.pilulas { display: flex; flex-wrap: wrap; gap: .55rem; }
 
 /* Recuo e vão curtos: a Plus Jakarta Sans é mais larga que a fonte do sistema
    e, com folga maior, "R$ 98.765,43" quebrava em duas linhas a 360px. */
@@ -266,6 +270,7 @@ main {
   display: flex; align-items: center; gap: .4rem;
   padding: .6rem .5rem;
   border-radius: 12px;
+  flex: 1 1 0;
 }
 .pilula.entra { background: var(--receita-bg); }
 .pilula.sai   { background: var(--despesa-bg); }
@@ -592,6 +597,7 @@ main {
 
 .orc-topo {
   display: flex;
+  flex-wrap: wrap;         /* valor enorme desce em vez de empurrar a tela */
   justify-content: space-between;
   align-items: baseline;
   gap: .6rem;

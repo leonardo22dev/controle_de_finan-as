@@ -20,6 +20,7 @@ const ARQUIVOS = [
   './fontes/plus-jakarta-sans-600.woff2',
   './fontes/plus-jakarta-sans-700.woff2',
   './fontes/plus-jakarta-sans-800.woff2',
+  './fontes/OFL.txt',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',

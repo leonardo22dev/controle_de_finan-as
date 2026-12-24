@@ -340,9 +340,24 @@ function testarFonteECromo() {
       && fs.readFileSync(arquivo).subarray(0, 4).toString() === 'wOF2');
   }
 
+  // A OFL exige que licença e copyright acompanhem os arquivos da fonte.
+  const licenca = path.join(PWA, 'fontes', 'OFL.txt');
+  const texto = fs.existsSync(licenca) ? fs.readFileSync(licenca, 'utf8') : '';
+  checar('a licença OFL acompanha a fonte',
+    /Copyright .*Plus Jakarta Sans Project Authors/.test(texto)
+    && /SIL OPEN FONT LICENSE Version 1\.1/.test(texto));
+  checar('sw cacheia a licença', sw.includes("'./fontes/OFL.txt'"));
+
   // Campo de texto não herda a família sozinho: sem isto sai na do sistema.
   checar('o campo da frase usa a fonte do app',
     /#entrada\s*\{[^}]*font-family:\s*inherit/.test(css));
+
+  // A 320px um valor de milhões não pode empurrar o layout: a pílula desce.
+  checar('as pílulas descem quando não cabem lado a lado',
+    /\.pilulas\s*\{[^}]*flex-wrap:\s*wrap/.test(css));
+
+  checar('o valor do orçamento desce quando não cabe ao lado do nome',
+    /\.orc-topo\s*\{[^}]*flex-wrap:\s*wrap/.test(css));
 
   // O cromo do app instalado acompanha o acento.
   checar('theme-color do HTML e o acento', /content="#1e40af"/i.test(html));
