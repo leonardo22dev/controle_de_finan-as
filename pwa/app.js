@@ -528,7 +528,7 @@ function alertaOrcamento(tipo, categoria) {
     .find((x) => x.categoria === categoria);
   if (!s) return '';
   if (s.estourou) {
-    return `<span class="sub alerta">Atenção: orçamento de ${escapar(Parser.ROTULOS[categoria] || categoria)}`
+    return `<span class="sub estourou">Atenção: orçamento de ${escapar(Parser.ROTULOS[categoria] || categoria)}`
       + ` estourou: ${brl(s.gasto)} de ${brl(s.limite)}</span>`;
   }
   if (s.alerta) {

@@ -707,6 +707,18 @@ function testarDirecaoConfianca() {
   b.D.definirOrcamento('saude', 10000);
   const alertas = b.processar('gastei 85 no mercado').join('')
     + b.processar('gastei 150 no cinema no cartao').join('');
+  // O mesmo estouro tem a mesma cor na confirmação e na lista.
+  const um = carregarApp();
+  um.D.definirOrcamento('mercado', 10000);
+  const perto = um.processar('gastei 85 no mercado').join('');
+  checar('aviso de 80% sai como alerta',
+    perto.includes('class="sub alerta"') && !perto.includes('sub estourou'));
+  const estouro = um.processar('gastei 50 no mercado').join('');
+  checar('estouro na confirmacao sai como estourou',
+    estouro.includes('class="sub estourou"') && !estouro.includes('sub alerta'), limpo(estouro));
+  checar('e a lista usa a mesma classe',
+    um.verOrcamento().includes('class="sub estourou"'));
+
   checar('aviso de orcamento sem emoji', !EMOJI.test(alertas), limpo(alertas));
   checar('aviso diz o estado por escrito', /Aten[çc][ãa]o/.test(alertas), limpo(alertas));
   for (const r of [b.verSaldo(), b.verFaturas(), b.verOrcamento(),

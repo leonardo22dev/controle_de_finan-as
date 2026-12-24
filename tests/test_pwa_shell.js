@@ -429,6 +429,19 @@ function testarFolhaConfianca() {
   // Segunda folha e botão principal nos tokens novos.
   checar('botão principal tem o brilho de ação',
     /box-shadow:\s*var\(--sombra-acao\)/.test(regra('.btn-principal')));
+  // "Lançar" travado é o estado em que o passo do valor abre: tem de se ler.
+  // Opacidade esmaece texto e fundo juntos; as cores vão explícitas.
+  const travado = regra('.btn-principal[disabled]');
+  checar('botão travado não usa opacidade', !/opacity\s*:/.test(travado), travado);
+  const cor = (prop) => (travado.match(
+    new RegExp(`(?:^|;)\\s*${prop}:\\s*var\\((--[a-z0-9-]+)\\)`)) || [])[1];
+  for (const nome of ['claro', 'escuro']) {
+    const t = lerTokens(css, nome);
+    const fundo = t[cor('background')];
+    const tinta = t[cor('color')];
+    const r = fundo && tinta ? razao(tinta, fundo) : 0;
+    checar(`texto do botão travado passa 4,5:1 (${nome})`, r >= 4.5, r.toFixed(2) + ':1');
+  }
   checar('botão travado perde o brilho',
     /box-shadow:\s*none/.test(regra('.btn-principal[disabled]')));
   for (const s of ['.folha-titulo', '.campo input', '.btn-principal']) {

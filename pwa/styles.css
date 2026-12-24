@@ -909,9 +909,12 @@ main {
    acertar por engano. */
 .tecla-aux { font-size: var(--t-lg); color: var(--tinta-2); background: transparent; }
 
+/* Cores próprias, não opacidade: esmaecer o botão inteiro deixava "Lançar"
+   ilegível, e é assim que o passo do valor abre. */
 .btn-principal[disabled] {
+  background: var(--preenchimento-forte);
+  color: var(--tinta-2);
   box-shadow: none;
-  opacity: .45;
   cursor: default;
 }
 
