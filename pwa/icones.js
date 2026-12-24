@@ -26,9 +26,10 @@
       + '<path d="M2 3h3l2.6 11.4a2 2 0 0 0 2 1.6h7.5a2 2 0 0 0 2-1.5L21 7H6"/>',
 
     // Garfo e faca: dois objetos, não um prato, porque "comer fora" é o
-    // sentido — mercado já tem o carrinho.
+    // sentido — mercado já tem o carrinho. São dois dentes: três não cabem com
+    // 2px de vão a 22px.
     alimentacao:
-      '<path d="M7 3v8M5 3v4a2 2 0 0 0 2 2M9 3v4a2 2 0 0 1-2 2M7 11v10"/>'
+      '<path d="M4.5 3v5a2.25 2.25 0 0 0 4.5 0M9 3v5M6.75 10.25v10.75"/>'
       + '<path d="M17 3c-1.5 2-2 4-2 6s.5 3 2 3v9"/>',
 
     transporte:
@@ -79,8 +80,8 @@
 
     // Notebook, sem o pé de `assinaturas`: trabalho por conta própria.
     freelance:
-      '<path d="M5 16V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v9"/>'
-      + '<path d="M3 16h18v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
+      '<path d="M5 14V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7"/>'
+      + '<path d="M3 14h18v2.5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
 
     // Etiqueta de preço.
     vendas:
@@ -120,8 +121,8 @@
 
     // Lixeira.
     apagar:
-      '<path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>'
-      + '<path d="M6 7l1 11a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-11M10 11v5M14 11v5"/>',
+      '<path d="M3.5 7h17M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>'
+      + '<path d="M5 7l1 11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-11M9.9 11v5M14.1 11v5"/>',
   };
 
   const NOMES = Object.keys(CORPO);

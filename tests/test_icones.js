@@ -114,6 +114,26 @@ for (const n of TODOS) {
     `${n}: ${JSON.stringify(fora.slice(0, 4))}`);
 }
 
+// Dois traços lado a lado precisam de 2px de vão a 22px, senão viram um bloco.
+// São 4,08 unidades entre centros; o piso do teste é 4,0. Só olha os verticais
+// escritos como `M x y v n`, e só compara os que dividem a mesma altura: o cabo
+// de um garfo, abaixo dos dentes, não funde com eles.
+for (const n of TODOS) {
+  const tracos = [...I.svg(n).matchAll(/M\s*(-?[\d.]+)[ ,]+(-?[\d.]+)\s*v\s*(-?[\d.]+)/g)]
+    .map(([, x, y, v]) => ({
+      x: Number(x),
+      de: Math.min(Number(y), Number(y) + Number(v)),
+      ate: Math.max(Number(y), Number(y) + Number(v)),
+    }));
+  const juntos = [];
+  tracos.forEach((a, i) => tracos.slice(i + 1).forEach((b) => {
+    const d = Math.abs(a.x - b.x);
+    if (d > 0 && d < 4 && a.de < b.ate && b.de < a.ate) juntos.push([a.x, b.x]);
+  }));
+  checar(`${n} nao funde tracos verticais`, juntos.length === 0,
+    `${n}: traços em x=${juntos.map((par) => par.join(' e x=')).join('; x=')}`);
+}
+
 // Toda categoria que o app conhece tem ícone — senão a linha fica com buraco.
 checar('cobre CATEGORIAS_GASTO do parser',
   P.CATEGORIAS_GASTO.every((c) => I.tem(c)),
