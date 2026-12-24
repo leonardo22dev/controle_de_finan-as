@@ -161,10 +161,13 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 
 /* ============================================================ cabeçalho === */
 
+/* Com a fonte do navegador grande os dois grupos não cabem numa linha a
+   320px: os botões da direita descem, em vez de sair da tela. */
 .topo {
   /* Quanto falta a um botão de 2,2rem para os 44px de toque, de cada lado. */
   --folga: max(0px, (44px - 2.2rem) / 2);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: max(.5rem, 2 * var(--folga));
@@ -196,7 +199,8 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .mes-nav button:active { background-color: var(--plano); }
 
 .mes-nome {
-  min-width: 8.5rem;
+  /* O teto em vw só age com a fonte ampliada em tela estreita. */
+  min-width: min(8.5rem, 45vw);
   text-align: center;
   font-weight: 600;
   font-size: var(--t-md);
@@ -204,7 +208,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 }
 
 /* O vão é o que impede os toques de instalar e menu de se sobreporem. */
-.topo-acoes { display: flex; gap: max(.1rem, 2 * var(--folga)); }
+.topo-acoes { display: flex; gap: max(.1rem, 2 * var(--folga)); margin-left: auto; }
 .topo-acoes button:active { background-color: var(--plano); }
 
 /* menu suspenso.
@@ -218,7 +222,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   top: calc(env(safe-area-inset-top) + 3.2rem);
   right: .75rem;
   display: flex; flex-direction: column;
-  min-width: 15rem;
+  min-width: min(15rem, calc(100vw - 1.5rem));
   padding: .3rem;
   background: var(--superficie);
   border: 1px solid var(--borda);
