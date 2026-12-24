@@ -33,7 +33,7 @@ function carregarApp() {
     + '\n;return { processar, registrar, verSaldo, verFaturas, verOrcamento, D,'
     + ' abrirFolha, fecharFolha, moverMes, ehMesCorrente, renderizar, iso, isoHoje,'
     + ' centavosComDigito, centavosSemDigito, contaLembrada, lembrarConta,'
-    + ' lancarRapido,'
+    + ' lancarRapido, diaCompleto,'
     + ' Icones };';
 
   const dom = criarDomFalso();
@@ -873,6 +873,15 @@ function testarTransacoesConfianca() {
     .map((t) => (t === 'class="lanc"' ? 'item' : 'dia'));
   checar('um cabecalho por dia, antes dos itens dele',
     roteiro.join() === 'dia,item,dia,item,item', roteiro.join());
+
+  // O texto do cabeçalho é conferido à parte, direto na função: assim não
+  // depende do mês visível (ontem, no dia 1º, fica fora dele).
+  const ontem = new Date();
+  ontem.setDate(ontem.getDate() - 1);
+  checar('o dia de hoje se chama Hoje',
+    b.diaCompleto(b.isoHoje()) === 'Hoje', b.diaCompleto(b.isoHoje()));
+  checar('o dia anterior se chama Ontem',
+    b.diaCompleto(b.iso(ontem)) === 'Ontem', b.diaCompleto(b.iso(ontem)));
 }
 
 function testarCromoConfianca() {

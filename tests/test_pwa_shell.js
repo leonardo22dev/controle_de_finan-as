@@ -11,6 +11,7 @@
 const fs = require('fs');
 const path = require('path');
 const { razao, lerTokens } = require('./contraste');
+const { criarElemento, montarArvore } = require('./dom-falso');
 
 const PWA = path.join(__dirname, '..', 'pwa');
 const ler = (a) => fs.readFileSync(path.join(PWA, a), 'utf8');
@@ -230,9 +231,15 @@ function testarSistemaVisual() {
   }
   // O escuro herda o claro como base, então "existe" não basta: o valor precisa
   // ser outro.
-  for (const t of ['--plano', '--marca', '--marca-forte', '--marca-tinta',
-    '--tinta', '--tinta-2', '--tinta-fraca', '--sombra-1', '--sombra-2',
-    '--sombra-acao', '--preenchimento', '--preenchimento-forte']) {
+  // A lista sai dos próprios tokens: toda cor ou sombra do claro, inclusive a
+  // que ainda vai nascer, menos as que são iguais nos dois de propósito.
+  const IGUAIS_NOS_DOIS = ['--escuro', '--escuro-tinta', '--escuro-fraca',
+    '--s6', '--s-outros'];
+  const deCor = Object.keys(claro).filter((t) => /#|rgb|hsl/.test(claro[t])
+    && !IGUAIS_NOS_DOIS.includes(t));
+  checar('a guarda do escuro enxerga as cores, --borda entre elas',
+    deCor.includes('--borda') && deCor.length >= 25, String(deCor.length));
+  for (const t of deCor) {
     checar(`${t} tem valor proprio no escuro`,
       escuro[t] !== undefined && escuro[t] !== claro[t], JSON.stringify(escuro[t]));
   }
@@ -565,7 +572,22 @@ function testarFolhaConfianca() {
   // Em aparelho baixo o "Lançar" não pode ficar escondido abaixo da dobra.
   checar('o Lançar fica preso ao rodapé da folha',
     /position:\s*sticky/.test(regra('.rodape-lancar'))
-    && /background:\s*var\(--superficie\)/.test(regra('.rodape-lancar')));
+    && /(^|;)\s*bottom\s*:/.test(regra('.rodape-lancar'))
+    && /background:\s*var\(--superficie\)/.test(regra('.rodape-lancar')),
+    regra('.rodape-lancar'));
+  // A regra só vale se a marcação a alcança. O sticky se prende dentro do pai:
+  // o rodapé precisa ser o último filho direto do passo do valor, com o botão.
+  const marcacao = (app.match(
+    /\$\('#passo-valor'\)\.innerHTML\s*=\s*`([^`]*)`/) || ['', ''])[1];
+  const passo = criarElemento('div');
+  montarArvore(marcacao.replace(/\$\{[^}]*\}/g, ''), passo);
+  const ultimo = passo.filhos[passo.filhos.length - 1];
+  const temLancar = (el) => el.id === 'btn-lancar' || el.filhos.some(temLancar);
+  checar('e o Lançar está dentro desse rodapé, no fim do passo do valor',
+    ultimo !== undefined && ultimo.classList.contains('rodape-lancar')
+    && temLancar(ultimo),
+    ultimo ? `último filho: class="${ultimo.className}" id="${ultimo.id}"`
+      : 'marcação não encontrada');
   checar('tela baixa aperta o passo do valor',
     /@media \(max-height:\s*640px\)/.test(limpo));
   const alturas = [...regra('.tecla').matchAll(/min-height:\s*(\d+)px/g)]
@@ -587,6 +609,13 @@ function testarCromo() {
   const emojiNoJs = (app.match(/\p{Extended_Pictographic}/gu) || []);
   checar('app.js sem emoji', emojiNoJs.length === 0,
     JSON.stringify(emojiNoJs.slice(0, 8)));
+  // Ícone desenhado como texto, ou `content:` num pseudo-elemento, também é
+  // interface. O parser.js fica de fora: o Parser.ICONES é texto do bot.
+  for (const [nome, fonte] of [['icones.js', ler('icones.js')], ['styles.css', css]]) {
+    const achados = fonte.match(/\p{Extended_Pictographic}/gu) || [];
+    checar(`${nome} sem emoji`, achados.length === 0,
+      JSON.stringify(achados.slice(0, 8)));
+  }
 
   // O bot continua com emoji — é texto, e é não-objetivo declarado.
   const brain = fs.readFileSync(path.join(__dirname, '..', 'app', 'brain.py'), 'utf8');
@@ -645,6 +674,16 @@ function testarCromo() {
     sem(regra('.topo')).includes('gap:max(.5rem,2*var(--folga))'), regra('.topo'));
   checar('a navegação do mês não gasta largura com vão',
     !/(^|;)\s*gap\s*:/.test(regra('.mes-nav')), regra('.mes-nav'));
+
+  // Fonte do navegador grande a 320px: o menu saía da tela. Os grupos quebram
+  // em duas linhas, o mês pode encolher e o painel nunca passa da tela.
+  checar('o cabeçalho quebra em vez de empurrar o menu para fora',
+    sem(regra('.topo')).includes('flex-wrap:wrap')
+    && sem(regra('.topo-acoes')).includes('margin-left:auto'), regra('.topo'));
+  checar('a largura mínima do mês tem teto relativo à tela',
+    sem(regra('.mes-nome')).includes('min-width:min(8.5rem,45vw)'), regra('.mes-nome'));
+  checar('o painel do menu não fica mais largo que a tela',
+    sem(regra('#menu')).includes('min-width:min(15rem,calc(100vw-1.5rem))'), regra('#menu'));
 
   checar('cache na versão v10 ou acima', /gastos-v([1-9]\d+)'/.test(sw));
 }
