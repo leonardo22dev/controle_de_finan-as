@@ -786,6 +786,38 @@ function testarPagarCom() {
     linha() && linha().textContent);
 }
 
+function testarInicioConfianca() {
+  grupo('tela de Inicio na direcao Confianca');
+  const a = carregarApp();
+  const cc = a.D.criarConta({ nome: 'Nubank', tipo: 'corrente', saldoInicialCentavos: 250000 });
+  const visa = a.D.criarConta({ nome: 'Visa', tipo: 'cartao', diaFechamento: 10, diaVencimento: 17 });
+  a.D.criarConta({ nome: 'Carteira', tipo: 'dinheiro', saldoInicialCentavos: 5000 });
+  a.D.registrar({ tipo: 'gasto', valorCentavos: 30000, categoria: 'compras',
+    descricao: 'tenis', data: a.isoHoje(), contaId: visa });
+  a.D.registrar({ tipo: 'gasto', valorCentavos: 1000, categoria: 'mercado',
+    descricao: 'pao', data: a.isoHoje(), contaId: cc });
+  a.D.definirOrcamento('mercado', 10000);
+  a.renderizar();
+
+  for (const id of ['contas-conteudo', 'faturas-conteudo', 'orcamento-conteudo',
+    'recentes-conteudo', 'categorias-conteudo']) {
+    checar(`${id} sem emoji`,
+      !/\p{Extended_Pictographic}/u.test(a.dom.porId(id).innerHTML),
+      a.dom.porId(id).innerHTML.slice(0, 80));
+  }
+  // Um icone por tipo de conta, na ordem em que as contas aparecem.
+  const icones = (a.dom.porId('contas-conteudo').innerHTML
+    .match(/class="conta-icone"[^>]*>[\s\S]*?<\/svg>/g) || []);
+  checar('contas usam icone de tipo', icones.length === 3, String(icones.length));
+  for (const [nome, marca] of [['corrente', 'M3 9l9-5 9 5Z'],
+    ['cartao', 'M7 15h3'], ['dinheiro', 'r="2.4"']]) {
+    checar(`conta ${nome} tem o seu icone`,
+      icones.filter((i) => i.includes(marca)).length === 1);
+  }
+  checar('o saldo do mes NAO virou painel escuro',
+    a.dom.porId('card-contas').innerHTML.indexOf('painel-valor') === -1);
+}
+
 // ---------------------------------------------------------------------------
 
 function main() {
@@ -811,6 +843,7 @@ function main() {
   testarNaoRegrediu();
   testarDirecaoConfianca();
   testarPagarCom();
+  testarInicioConfianca();
 
   console.log('\n' + '='.repeat(60));
   if (falhas.length) {

@@ -206,14 +206,14 @@ function renderContas() {
     const ehCartao = c.tipo === 'cartao';
     if (!ehCartao) disponivel += saldo;
     const valor = ehCartao ? -saldo : saldo;
-    const icone = ehCartao ? '💳' : (c.tipo === 'dinheiro' ? '💵' : '🏦');
+    const icone = ehCartao ? 'cartao' : (c.tipo === 'dinheiro' ? 'dinheiro' : 'corrente');
     const nota = ehCartao
       ? (valor > 0 ? 'fatura em aberto' : 'sem dívida')
       : TIPO_ROTULO[c.tipo];
 
     html += `
       <div class="conta-linha">
-        <span class="conta-icone" aria-hidden="true">${icone}</span>
+        <span class="conta-icone" aria-hidden="true">${Icones.svg(icone)}</span>
         <span>
           <span class="conta-nome">${escapar(c.nome)}</span><br>
           <span class="conta-tipo">${escapar(nota)}</span>

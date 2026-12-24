@@ -122,7 +122,7 @@
     --aviso:        #f0b429;
     --aviso-bg:     #2d2410;
 
-    --receita:      #0ca30c;
+    --receita:      #22b522;
     --receita-bg:   rgba(12, 163, 12, .14);
     --despesa:      #f2857f;
     --despesa-bg:   rgba(227, 73, 72, .16);
@@ -240,72 +240,78 @@ main {
 .card {
   background: var(--superficie);
   border: 1px solid var(--borda);
-  border-radius: var(--raio);
+  border-radius: var(--raio-lg);
   box-shadow: var(--sombra-1);
-  padding: 1rem;
-  margin-bottom: .75rem;
+  padding: var(--e4);
+  margin-bottom: var(--e3);
 }
 
 .card-titulo {
-  margin: 0 0 .85rem;
-  font-size: var(--t-xs);
-  font-weight: 600;
-  letter-spacing: .06em;
-  text-transform: uppercase;
-  color: var(--tinta-fraca);
+  margin: 0 0 var(--e3);
+  font-size: var(--t-xl);
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -.02em;
+  color: var(--tinta);
 }
 
 /* --------------------------------------------------------------- saldo --- */
 
-.saldo-rotulo { font-size: var(--t-sm); color: var(--tinta-2); }
+.saldo-rotulo { font-size: var(--t-sm); font-weight: 600; color: var(--tinta-2); }
 
 /* Figura-herói: figuras proporcionais (nada de tabular). */
 .saldo-valor {
   font-size: var(--t-2xl);
-  font-weight: 700;
+  font-weight: 800;
   line-height: 1.15;
   letter-spacing: -.02em;
-  margin: .1rem 0 .9rem;
+  margin: var(--e1) 0 var(--e3);
 }
 
 /* Lado a lado em partes iguais. Se um valor enorme não couber assim a 320px,
    a segunda pílula desce em vez de empurrar o cartão para fora da tela. */
-.pilulas { display: flex; flex-wrap: wrap; gap: .55rem; }
+.pilulas { display: flex; flex-wrap: wrap; gap: var(--e2); }
 
-/* Recuo e vão curtos: a Plus Jakarta Sans é mais larga que a fonte do sistema
-   e, com folga maior, "R$ 98.765,43" quebrava em duas linhas a 360px. */
+/* A seta divide a linha com o rótulo, e o valor fica com a largura inteira da
+   pílula: ao lado da seta, a 320px, até "R$ 6.200,00" quebrava depois do "R$".
+   Recuo e vão curtos porque a Plus Jakarta Sans é mais larga que a do sistema. */
 .pilula {
-  display: flex; align-items: center; gap: .4rem;
-  padding: .6rem .5rem;
-  border-radius: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  align-items: center;
+  gap: var(--e1);
+  padding: var(--e3) var(--e2);
+  border-radius: var(--raio);
   flex: 1 1 0;
 }
 .pilula.entra { background: var(--receita-bg); }
 .pilula.sai   { background: var(--despesa-bg); }
 
 .pilula .seta {
-  width: 1.6rem; height: 1.6rem;
+  width: 1.25rem; height: 1.25rem;
   display: grid; place-items: center;
   border-radius: 50%;
-  font-size: var(--t-sm);
+  font-size: var(--t-micro);
   background: var(--superficie);
 }
 .pilula.entra .seta { color: var(--receita); }
 .pilula.sai   .seta { color: var(--despesa); }
 
-.pilula-txt { display: flex; flex-direction: column; min-width: 0; }
-.pilula-rot { font-size: var(--t-xs); color: var(--tinta-2); }
-.pilula-val { font-weight: 600; font-size: var(--t-md); }
+.pilula-txt { display: contents; }
+.pilula-rot { font-size: var(--t-xs); font-weight: 600; color: var(--tinta-2); }
+.pilula-val { flex-basis: 100%; font-weight: 700; font-size: var(--t-md); white-space: nowrap; }
 .pilula.entra .pilula-val { color: var(--receita); }
 .pilula.sai   .pilula-val { color: var(--despesa); }
 
 /* ---------------------------------------------------------- composição --- */
 
 .total-linha {
-  display: flex; align-items: baseline; justify-content: space-between;
-  margin-bottom: .7rem;
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  gap: var(--e1) var(--e2);
+  margin-bottom: var(--e3);
 }
-.total-valor { font-size: var(--t-xl); font-weight: 700; letter-spacing: -.01em; }
+.total-valor { font-size: var(--t-xl); font-weight: 800; letter-spacing: -.01em; }
 .total-nota { font-size: var(--t-xs); color: var(--tinta-fraca); }
 
 /* Barra empilhada: composição de relance. Vãos de 2px na cor da superfície
@@ -314,10 +320,10 @@ main {
   display: flex;
   gap: 2px;
   height: 12px;
-  margin-bottom: 1rem;
-  border-radius: 6px;
+  margin-bottom: var(--e4);
+  border-radius: var(--raio-pill);
   overflow: hidden;
-  background: var(--plano);
+  background: var(--superficie);
 }
 .barra-comp > span { display: block; min-width: 3px; }
 
@@ -327,8 +333,8 @@ main {
   display: grid;
   grid-template-columns: 10px 1fr auto;
   align-items: center;
-  gap: .6rem;
-  padding: .5rem 0;
+  gap: var(--e2);
+  padding: var(--e2) 0;
   border-top: 1px solid var(--borda);
 }
 .linha-cat:first-child { border-top: 0; }
@@ -336,10 +342,10 @@ main {
 .ponto { width: 10px; height: 10px; border-radius: 3px; }
 
 .cat-nome { font-size: var(--t-md); }
-.cat-qtd { font-size: var(--t-xs); color: var(--tinta-fraca); }
+.cat-qtd { font-size: var(--t-xs); color: var(--tinta-fraca); white-space: nowrap; }
 
 .cat-num { text-align: right; }
-.cat-valor { font-weight: 600; font-size: var(--t-md); font-variant-numeric: tabular-nums; }
+.cat-valor { font-weight: 700; font-size: var(--t-md); font-variant-numeric: tabular-nums; }
 .cat-pct { font-size: var(--t-xs); color: var(--tinta-fraca); font-variant-numeric: tabular-nums; }
 
 /* ---------------------------------------------------------- lançamentos --- */
@@ -356,31 +362,33 @@ main {
 
 .lanc {
   display: grid;
-  grid-template-columns: 2.3rem 1fr auto;
+  grid-template-columns: 2.5rem 1fr auto;
   align-items: center;
-  gap: .7rem;
-  padding: .65rem 0;
+  gap: var(--e2);
+  padding: var(--e3) 0;
   border-top: 1px solid var(--borda);
   width: 100%;
   text-align: left;
   transition: background-color 160ms ease;
 }
 .lanc:first-of-type { border-top: 0; }
+.lanc:active { background: var(--preenchimento); }
+.lanc:active .lanc-icone { background: var(--preenchimento-forte); }
 
 .lanc-icone {
-  width: 2.3rem; height: 2.3rem;
+  width: 2.5rem; height: 2.5rem;
   display: grid; place-items: center;
-  border-radius: 10px;
-  background: var(--plano);
+  border-radius: var(--raio);
+  background: var(--preenchimento);
   color: var(--tinta-2);
 }
 .lanc-desc { font-size: var(--t-md); overflow-wrap: anywhere; }
 .lanc-cat { font-size: var(--t-xs); color: var(--tinta-fraca); }
-.lanc-valor { font-weight: 600; font-size: var(--t-md); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lanc-valor { font-weight: 700; font-size: var(--t-md); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lanc-valor.entra { color: var(--receita); }
 
 .vazio {
-  padding: 2.5rem 1rem;
+  padding: var(--e7) var(--e4);
   text-align: center;
   color: var(--tinta-fraca);
   font-size: var(--t-md);
@@ -539,21 +547,26 @@ main {
 
 .conta-linha {
   display: grid;
-  grid-template-columns: 1.8rem 1fr auto;
+  grid-template-columns: 2.5rem minmax(0, 1fr) auto;
   align-items: center;
-  gap: .6rem;
-  padding: .55rem 0;
+  gap: var(--e3);
+  padding: var(--e3) 0;
   border-bottom: 1px solid var(--borda);
 }
-.conta-linha:last-of-type { border-bottom: 0; }
 
-.conta-icone { font-size: var(--t-lg); text-align: center; }
-.conta-nome { font-weight: 600; font-size: var(--t-md); }
+.conta-icone {
+  width: 2.5rem; height: 2.5rem;
+  display: grid; place-items: center;
+  border-radius: var(--raio);
+  background: var(--preenchimento);
+  color: var(--tinta-2);
+}
+.conta-nome { font-weight: 700; font-size: var(--t-md); overflow-wrap: break-word; }
 .conta-tipo { font-size: var(--t-xs); color: var(--tinta-fraca); }
 
 .conta-valor {
   font-variant-numeric: tabular-nums;
-  font-weight: 650;
+  font-weight: 700;
   white-space: nowrap;
 }
 /* Dívida de cartão não é saldo: a cor separa "tenho" de "devo" sem precisar
@@ -562,55 +575,61 @@ main {
 
 .conta-total {
   display: flex;
+  flex-wrap: wrap;         /* valor enorme desce em vez de quebrar no "R$" */
   justify-content: space-between;
   align-items: baseline;
-  gap: .6rem;
-  margin-top: .6rem;
-  padding-top: .6rem;
-  border-top: 1px solid var(--borda);
+  gap: var(--e1) var(--e2);
+  padding-top: var(--e3);
   font-size: var(--t-sm);
   color: var(--tinta-2);
 }
-.conta-total strong { font-size: var(--t-lg); font-variant-numeric: tabular-nums; }
+.conta-total strong { margin-left: auto; font-size: var(--t-lg); font-weight: 800; color: var(--tinta); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* -------------------------------------------------------------- faturas */
 
 .fatura-linha {
   display: grid;
-  grid-template-columns: 1fr auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-auto-flow: row dense;
   align-items: center;
-  gap: .6rem;
-  padding: .55rem 0;
+  justify-items: end;
+  gap: var(--e2) var(--e3);
+  padding: var(--e3) 0;
   border-bottom: 1px solid var(--borda);
 }
-.fatura-linha:last-child { border-bottom: 0; }
+.fatura-linha:last-child { border-bottom: 0; padding-bottom: 0; }
+.fatura-linha > :first-child { grid-column: 1; grid-row: span 2; justify-self: start; }
 
-.fatura-cartao { font-weight: 600; font-size: var(--t-md); }
+.fatura-cartao { font-weight: 700; font-size: var(--t-md); overflow-wrap: break-word; }
 .fatura-venc { font-size: var(--t-xs); color: var(--tinta-fraca); }
 .fatura-valor {
   font-variant-numeric: tabular-nums;
-  font-weight: 650;
+  font-weight: 700;
   white-space: nowrap;
 }
 
 .btn-pagar {
-  border: 1px solid var(--borda);
-  background: var(--plano);
-  color: var(--tinta);
-  border-radius: 999px;
-  padding: .3rem .7rem;
+  min-height: 44px;
+  padding: 0 var(--e5);
+  border: 0;
+  border-radius: var(--raio-pill);
+  background: var(--preenchimento);
+  color: var(--marca);
   font: inherit;
   font-size: var(--t-sm);
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
-  min-height: 32px;
+  transition: background-color 160ms ease;
 }
-.btn-pagar:active { background: var(--superficie); }
+.btn-pagar:active { background: var(--preenchimento-forte); }
+.btn-pagar:focus-visible { outline: 2px solid var(--marca); outline-offset: 1px; }
 
 /* ------------------------------------------------------------ orçamento */
 
-.orc-linha { padding: .5rem 0; }
+.orc-linha { padding: var(--e3) 0; }
 .orc-linha + .orc-linha { border-top: 1px solid var(--borda); }
+.orc-linha:first-child { padding-top: 0; }
+.orc-linha:last-child { padding-bottom: 0; }
 
 .orc-topo {
   display: flex;
@@ -620,20 +639,20 @@ main {
   gap: .6rem;
   margin-bottom: .35rem;
 }
-.orc-nome { font-weight: 600; font-size: var(--t-md); }
+.orc-nome { font-weight: 700; font-size: var(--t-md); }
 .orc-num { font-variant-numeric: tabular-nums; font-size: var(--t-sm); white-space: nowrap; }
 .orc-de { color: var(--tinta-fraca); font-size: var(--t-xs); }
 
 .orc-trilho {
   height: 8px;
-  border-radius: 999px;
-  background: var(--plano);
+  border-radius: var(--raio-pill);
+  background: var(--preenchimento);
   overflow: hidden;
 }
 .orc-barra {
   display: block;
   height: 100%;
-  border-radius: 999px;
+  border-radius: var(--raio-pill);
   background: var(--marca);
 }
 /* Três estados, três cores — mas o texto abaixo repete o estado por escrito,
@@ -641,7 +660,7 @@ main {
 .orc-barra.alerta   { background: var(--aviso); }
 .orc-barra.estourou { background: var(--despesa); }
 
-.orc-nota { margin-top: .25rem; font-size: var(--t-xs); color: var(--tinta-fraca); }
+.orc-nota { margin-top: var(--e1); font-size: var(--t-xs); color: var(--tinta-fraca); }
 .orc-nota.alerta   { color: var(--aviso); font-weight: 600; }
 .orc-nota.estourou { color: var(--despesa); font-weight: 600; }
 

@@ -383,6 +383,50 @@ function testarFonteECromo() {
     /30,\s*64,\s*175/.test(gerador), 'FUNDO ainda em teal');
 }
 
+function testarInicio() {
+  grupo('tela de Inicio');
+  const limpo = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const regra = (seletor) => [...limpo.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter(([, s]) => s.split(',').map((x) => x.trim()).includes(seletor))
+    .map(([, , corpo]) => corpo).join(';');
+
+  const pagar = regra('.btn-pagar');
+  const piso = [...pagar.matchAll(/min-height:\s*(\d+)px/g)].map((m) => Number(m[1]));
+  checar('.btn-pagar tem ao menos 44px', piso.length > 0 && Math.min(...piso) >= 44,
+    JSON.stringify(piso));
+  checar('.btn-pagar sem borda, no preenchimento',
+    /border:\s*0\b/.test(pagar) && /background:\s*var\(--preenchimento\)/.test(pagar), pagar);
+  for (const nome of ['claro', 'escuro']) {
+    const t = lerTokens(css, nome);
+    const r = razao(t['--marca'], t['--preenchimento']);
+    checar(`texto do Pagar passa 4,5:1 (${nome})`, r >= 4.5, r.toFixed(2) + ':1');
+  }
+  // O fundo das pilulas pode ser translucido: o contraste se mede sobre a
+  // mistura dele com a superficie do cartao.
+  const sobre = (fundo, base) => {
+    if (!fundo.startsWith('rgb')) return fundo;
+    const [r, g, b, alfa] = fundo.match(/[\d.]+/g).map(Number);
+    const atras = base.slice(1).match(/../g).map((x) => parseInt(x, 16));
+    return '#' + [r, g, b].map((v, i) => Math.round(v * alfa + atras[i] * (1 - alfa))
+      .toString(16).padStart(2, '0')).join('');
+  };
+  for (const nome of ['claro', 'escuro']) {
+    const t = lerTokens(css, nome);
+    for (const tom of ['--receita', '--despesa']) {
+      const r = razao(t[tom], sobre(t[tom + '-bg'], t['--superficie']));
+      checar(`${tom} passa 4,5:1 na sua pilula (${nome})`, r >= 4.5, r.toFixed(2) + ':1');
+    }
+  }
+  checar('titulo de cartao no tamanho de titulo',
+    /font-size:\s*var\(--t-xl\)/.test(regra('.card-titulo')));
+  // "R$" numa linha e o numero na outra nao se le como um valor.
+  for (const s of ['.pilula-val', '.conta-total strong']) {
+    checar(`${s} nao quebra no meio`, /white-space:\s*nowrap/.test(regra(s)));
+  }
+  checar('o total das contas desce quando nao cabe',
+    /flex-wrap:\s*wrap/.test(regra('.conta-total')));
+}
+
 function testarSemResiduo() {
   grupo('nada do modelo antigo ficou para trás');
 
@@ -501,6 +545,7 @@ function main() {
   testarTema();
   testarSistemaVisual();
   testarFonteECromo();
+  testarInicio();
   testarSemResiduo();
   testarFolhaConfianca();
 
