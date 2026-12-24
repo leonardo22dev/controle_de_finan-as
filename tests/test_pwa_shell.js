@@ -398,6 +398,70 @@ function testarSemResiduo() {
     ler('dados.js').includes("'financebot.dados.v1'"));
 }
 
+function testarFolhaConfianca() {
+  grupo('folha de lancamento e de formulario');
+  const limpo = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  // Todas as declarações das regras cujo seletor é exatamente este.
+  const regra = (seletor) => [...limpo.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter(([, s]) => s.split(',').map((x) => x.trim()).includes(seletor))
+    .map(([, , corpo]) => corpo).join(';');
+
+  checar('.selo tem regra', regra('.selo') !== '');
+  checar('#painel-valor é o painel escuro',
+    /background:\s*var\(--escuro\)/.test(regra('#painel-valor')));
+  checar('nenhuma outra regra pinta com o painel escuro',
+    (limpo.match(/background:\s*var\(--escuro\)/g) || []).length === 1);
+  checar('foco visível dentro do painel escuro',
+    /outline:[^;]*var\(--escuro-tinta\)/.test(regra('#painel-valor .btn-voltar:focus-visible')));
+
+  // O que se toca é carregado pelo preenchimento, sem borda.
+  for (const s of ['.tile-cat', '.tecla', '.chip-conta', '.dica', '#entrada',
+    '.campo input']) {
+    const r = regra(s);
+    checar(`${s} sem borda`, /border:\s*0\b/.test(r) && !/var\(--borda\)/.test(r), r);
+    checar(`${s} usa o preenchimento`, /background:\s*var\(--preenchimento\)/.test(r), r);
+  }
+  // O que separa continua com borda.
+  for (const s of ['.card', '.lanc', '.linha-cat', '.conta-linha', '.form-conta']) {
+    checar(`${s} mantém --borda`, /var\(--borda\)/.test(regra(s)));
+  }
+
+  // Segunda folha e botão principal nos tokens novos.
+  checar('botão principal tem o brilho de ação',
+    /box-shadow:\s*var\(--sombra-acao\)/.test(regra('.btn-principal')));
+  checar('botão travado perde o brilho',
+    /box-shadow:\s*none/.test(regra('.btn-principal[disabled]')));
+  for (const s of ['.folha-titulo', '.campo input', '.btn-principal']) {
+    checar(`${s} usa tokens`, /var\(--(t|e|raio)/.test(regra(s)), regra(s));
+  }
+  checar('título da folha no tamanho de título',
+    /font-size:\s*var\(--t-xl\)/.test(regra('.folha-titulo')));
+
+  for (const s of ['.dica', '.btn-arquivar']) {
+    const m = regra(s).match(/min-height:\s*(\d+)px/);
+    checar(`${s} tem ao menos 44px`, m !== null && Number(m[1]) >= 44,
+      m ? m[1] : 'sem min-height');
+  }
+
+  const temas = [['claro', lerTokens(css, 'claro')], ['escuro', lerTokens(css, 'escuro')]];
+  checar('preenchimento tem valor próprio no escuro',
+    temas[1][1]['--preenchimento'] !== temas[0][1]['--preenchimento']);
+  for (const [nome, t] of temas) {
+    for (const fundo of ['--preenchimento', '--preenchimento-forte']) {
+      for (const tinta of ['--tinta', '--tinta-2', '--tinta-fraca']) {
+        // --tinta-fraca não vive sobre o estado pressionado.
+        if (fundo === '--preenchimento-forte' && tinta === '--tinta-fraca') continue;
+        const r = t[fundo] ? razao(t[tinta], t[fundo]) : 0;
+        checar(`${tinta} sobre ${fundo} (${nome}) passa 4,5:1`, r >= 4.5, r.toFixed(2));
+      }
+    }
+    const a = t['--preenchimento'] ? razao(t['--aviso'], t['--preenchimento']) : 0;
+    checar(`--aviso sobre o balão (${nome}) passa 4,5:1`, a >= 4.5, a.toFixed(2));
+  }
+
+  checar('cache na versão v7 ou acima', /gastos-v([7-9]|\d{2,})'/.test(sw));
+}
+
 // ---------------------------------------------------------------------------
 
 function main() {
@@ -414,6 +478,7 @@ function main() {
   testarSistemaVisual();
   testarFonteECromo();
   testarSemResiduo();
+  testarFolhaConfianca();
 
   console.log('\n' + '='.repeat(60));
   if (falhas.length) {

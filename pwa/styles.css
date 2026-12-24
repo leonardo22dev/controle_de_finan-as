@@ -47,6 +47,10 @@
   --tinta-2:      #475569;
   --tinta-fraca:  #5b6b7f;
 
+  /* O que se toca é carregado pelo preenchimento, não por borda. */
+  --preenchimento:       #eef2f7;
+  --preenchimento-forte: #dbe3ee;   /* pressionado */
+
   --marca:        #1e40af;   /* acento de ação: nav ativa, FAB, botões */
   --marca-forte:  #1e3a8a;   /* pressionado */
   --marca-tinta:  #ffffff;
@@ -102,6 +106,10 @@
     --tinta:        #f1f5f9;
     --tinta-2:      #cbd5e1;
     --tinta-fraca:  #94a3b8;
+
+    /* Mais claro que a superfície: --plano quase não se distingue dela aqui. */
+    --preenchimento:       #2a2a2a;
+    --preenchimento-forte: #383838;
 
     --marca:        #93c5fd;
     --marca-forte:  #bfdbfe;   /* no escuro o pressionado clareia */
@@ -364,7 +372,7 @@ main {
   display: grid; place-items: center;
   border-radius: 10px;
   background: var(--plano);
-  font-size: var(--t-lg);
+  color: var(--tinta-2);
 }
 .lanc-desc { font-size: var(--t-md); overflow-wrap: anywhere; }
 .lanc-cat { font-size: var(--t-xs); color: var(--tinta-fraca); }
@@ -431,8 +439,8 @@ main {
   left: 0; right: 0; bottom: 0;
   z-index: 55;
   background: var(--superficie);
-  border-radius: 20px 20px 0 0;
-  padding: .9rem .9rem calc(env(safe-area-inset-bottom) + .9rem);
+  border-radius: var(--raio-lg) var(--raio-lg) 0 0;
+  padding: var(--e3) var(--e4) calc(env(safe-area-inset-bottom) + var(--e4));
   box-shadow: var(--sombra-2);
   animation: sobe .2s ease-out;
   /* A grade (4 linhas de 72px) e o teclado (4 de 56px) fizeram a folha passar
@@ -476,29 +484,38 @@ main {
   max-width: 92%;
 }
 .bolha.eu { align-self: flex-end; background: var(--marca); color: var(--marca-tinta); }
-.bolha.bot { align-self: flex-start; background: var(--plano); }
+.bolha.bot { align-self: flex-start; background: var(--preenchimento); }
 .bolha .sub { display: block; color: var(--tinta-fraca); font-size: var(--t-sm); }
 .bolha.eu .sub { color: var(--marca-tinta); }
 
-.dicas { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .7rem; }
-.dica {
-  padding: .35rem .6rem;
-  border: 1px solid var(--borda);
-  border-radius: 999px;
-  font-size: var(--t-xs);
-  color: var(--tinta-2);
-}
-.dica:active { background: var(--plano); }
+/* Ícone + texto das respostas. O ícone herda a cor do texto ao redor. */
+.selo { display: flex; align-items: flex-start; gap: var(--e2); }
+.selo svg { flex: none; margin-top: 2px; }
+.selo-texto { min-width: 0; overflow-wrap: anywhere; }
 
-.form-entrada { display: flex; gap: .5rem; }
+.dicas { display: flex; flex-wrap: wrap; gap: var(--e2); margin-top: var(--e3); }
+.dica {
+  min-height: 44px;
+  padding: 0 var(--e3);
+  border: 0;
+  border-radius: var(--raio-pill);
+  background: var(--preenchimento);
+  font-size: var(--t-xs);
+  font-weight: 600;
+  color: var(--tinta-2);
+  transition: background-color 160ms ease;
+}
+.dica:active { background: var(--preenchimento-forte); }
+
+.form-entrada { display: flex; gap: var(--e2); }
 
 #entrada {
   flex: 1; min-width: 0;
-  padding: .8rem .95rem;
-  background: var(--plano);
+  padding: var(--e3) var(--e4);
+  background: var(--preenchimento);
   color: var(--tinta);
-  border: 1px solid var(--borda);
-  border-radius: 22px;
+  border: 0;
+  border-radius: var(--raio);
   font-family: inherit;    /* campo de texto não herda a família sozinho */
   font-size: var(--t-lg);  /* < 16px faz o iOS dar zoom ao focar */
 }
@@ -506,11 +523,11 @@ main {
 
 .form-entrada button {
   flex: none;
-  width: 2.9rem; height: 2.9rem;
-  border-radius: 50%;
+  width: 3rem; min-height: 3rem;
+  display: grid; place-items: center;
+  border-radius: var(--raio);
   background: var(--marca);
   color: var(--marca-tinta);
-  font-size: var(--t-lg);
 }
 
 
@@ -630,6 +647,7 @@ main {
 
 /* Aviso dentro da bolha de resposta do chat. */
 .bolha .sub.alerta { color: var(--aviso); font-weight: 600; }
+.bolha .sub.estourou { color: var(--despesa); font-weight: 600; }
 
 /* ------------------------------------- marcas no item de lançamento */
 
@@ -658,24 +676,26 @@ main {
 }
 
 .folha-titulo {
-  margin: 0 0 .8rem;
-  font-size: var(--t-lg);
-  font-weight: 650;
+  margin: 0 0 var(--e3);
+  font-size: var(--t-xl);
+  font-weight: 800;
+  letter-spacing: -.02em;
 }
 
 .form-sec {
-  margin: 1.1rem 0 .5rem;
+  margin: var(--e5) 0 var(--e2);
   font-size: var(--t-xs);
   text-transform: uppercase;
   letter-spacing: .07em;
   color: var(--tinta-fraca);
-  font-weight: 650;
+  font-weight: 700;
 }
 
-.campo { display: block; margin-bottom: .7rem; }
+.campo { display: block; margin-bottom: var(--e3); }
 .campo > span {
   display: block;
-  margin-bottom: .25rem;
+  margin-bottom: var(--e1);
+  font-weight: 600;
   font-size: var(--t-sm);
   color: var(--tinta-2);
 }
@@ -686,12 +706,12 @@ main {
   /* Abaixo de 16px o Safari dá zoom ao focar o campo; --t-lg fica acima. */
   font: inherit;
   font-size: var(--t-lg);
-  padding: .6rem .7rem;
-  border: 1px solid var(--borda);
-  border-radius: 10px;
-  background: var(--plano);
+  padding: var(--e3);
+  border: 0;
+  border-radius: var(--raio);
+  background: var(--preenchimento);
   color: var(--tinta);
-  min-height: 44px;
+  min-height: 48px;
 }
 .campo input:focus-visible,
 .campo select:focus-visible {
@@ -707,9 +727,9 @@ main {
 }
 
 .form-erro {
-  margin: .2rem 0 .7rem;
-  padding: .5rem .65rem;
-  border-radius: 10px;
+  margin: var(--e1) 0 var(--e3);
+  padding: var(--e2) var(--e3);
+  border-radius: var(--raio-sm);
   background: var(--despesa-bg);
   color: var(--despesa);
   font-size: var(--t-sm);
@@ -719,16 +739,18 @@ main {
 
 .btn-principal {
   width: 100%;
-  margin-top: .3rem;
-  padding: .75rem;
+  margin-top: var(--e1);
+  padding: var(--e3);
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--raio);
   background: var(--marca);
   color: var(--marca-tinta);
   font: inherit;
-  font-weight: 650;
+  font-size: var(--t-lg);
+  font-weight: 700;
   cursor: pointer;
-  min-height: 48px;
+  min-height: 56px;
+  box-shadow: var(--sombra-acao);
   transition: filter 160ms ease, opacity 160ms ease;
 }
 .btn-principal:active { filter: brightness(.94); }
@@ -752,8 +774,8 @@ main {
   font-size: var(--t-xs);
   text-decoration: underline;
   cursor: pointer;
-  padding: .3rem;
-  min-height: 32px;
+  padding: 0 var(--e2);
+  min-height: 44px;
 }
 
 
@@ -764,8 +786,8 @@ main {
 .grade-cat {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: .5rem;
-  margin-bottom: .8rem;
+  gap: var(--e2);
+  margin-bottom: var(--e4);
 }
 
 .tile-cat {
@@ -773,21 +795,21 @@ main {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: .25rem;
-  min-height: 72px;
-  padding: .5rem .3rem;
-  border: 1px solid var(--borda);
-  border-radius: 14px;
-  background: var(--plano);
+  gap: var(--e2);
+  min-height: 76px;
+  padding: var(--e2) var(--e1);
+  border: 0;
+  border-radius: var(--raio);
+  background: var(--preenchimento);
   color: var(--tinta);
   font: inherit;
   cursor: pointer;
   transition: background-color 160ms ease;
 }
-.tile-cat:active { background: var(--superficie); }
+.tile-cat:active { background: var(--preenchimento-forte); }
 .tile-cat:focus-visible { outline: 2px solid var(--marca); outline-offset: 1px; }
 
-.tile-icone { font-size: var(--t-xl); line-height: 1; }
+.tile-icone { display: flex; color: var(--tinta-2); }
 
 .tile-nome {
   font-size: var(--t-xs);
@@ -806,32 +828,59 @@ main {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: .6rem;
-  margin-bottom: .6rem;
+  gap: var(--e3);
+  margin-bottom: var(--e2);
+}
+
+/* O único painel escuro do app: o sinal de "você está digitando um valor". */
+#painel-valor {
+  padding: var(--e2) var(--e4) var(--e4);
+  margin-bottom: var(--e3);
+  border-radius: var(--raio-lg);
+  background: var(--escuro);
+  color: var(--escuro-tinta);
 }
 
 .btn-voltar {
+  display: flex;
+  align-items: center;
+  gap: var(--e1);
   border: 0;
   background: none;
-  color: var(--tinta-2);
+  color: var(--escuro-fraca);
   font: inherit;
-  font-size: var(--t-md);
+  font-size: var(--t-sm);
+  font-weight: 600;
   cursor: pointer;
-  padding: .4rem .2rem;
+  padding: 0 var(--e2) 0 0;
   min-height: 44px;
 }
+/* O contorno padrão dos outros botões sumiria sobre o painel. */
+#painel-valor .btn-voltar:focus-visible { outline: 2px solid var(--escuro-tinta); }
 
-.valor-cat { font-weight: 650; font-size: var(--t-md); }
+.valor-cat {
+  display: flex;
+  align-items: center;
+  gap: var(--e2);
+  font-weight: 700;
+  font-size: var(--t-sm);
+}
 
 .valor-visor {
   /* Tabular para o número não dançar a cada dígito. */
   font-variant-numeric: tabular-nums;
   font-size: var(--t-4xl);
-  font-weight: 700;
-  text-align: right;
-  padding: .5rem .2rem .9rem;
-  letter-spacing: -.02em;
+  font-weight: 800;
+  line-height: 1.1;
+  /* Altura fixa: encolher a letra não pode empurrar o teclado sob o dedo. */
+  min-height: 3.05rem;
+  display: flex;
+  align-items: center;
+  letter-spacing: -.03em;
+  overflow-wrap: anywhere;
 }
+.valor-visor.longo { font-size: var(--t-3xl); }
+.valor-visor.enorme { font-size: var(--t-2xl); }
 
 .teclado {
   display: grid;
@@ -842,9 +891,9 @@ main {
 
 .tecla {
   min-height: 56px;
-  border: 1px solid var(--borda);
-  border-radius: 12px;
-  background: var(--plano);
+  border: 0;
+  border-radius: var(--raio);
+  background: var(--preenchimento);
   color: var(--tinta);
   font: inherit;
   font-size: var(--t-xl);
@@ -853,7 +902,7 @@ main {
   cursor: pointer;
   transition: background-color 160ms ease;
 }
-.tecla:active { background: var(--superficie); }
+.tecla:active { background: var(--preenchimento-forte); }
 .tecla:focus-visible { outline: 2px solid var(--marca); outline-offset: 1px; }
 
 /* C e ⌫ ficam visivelmente secundárias: são as duas que a pessoa não quer
@@ -861,6 +910,7 @@ main {
 .tecla-aux { font-size: var(--t-lg); color: var(--tinta-2); background: transparent; }
 
 .btn-principal[disabled] {
+  box-shadow: none;
   opacity: .45;
   cursor: default;
 }
@@ -871,13 +921,13 @@ main {
 .fileira-contas {
   display: flex;
   flex-wrap: wrap;
-  gap: .35rem;
-  margin-bottom: .2rem;
+  gap: var(--e2);
+  margin-bottom: var(--e3);
 }
 
 .chip-conta {
-  border: 1px solid var(--borda);
-  background: var(--plano);
+  border: 0;
+  background: var(--preenchimento);
   color: var(--tinta-2);
   border-radius: 999px;
   padding: .5rem .85rem;
@@ -888,14 +938,13 @@ main {
   /* 44px porque este chip decide para onde o dinheiro vai: errar o toque aqui
      manda o gasto para a conta errada. */
   min-height: 44px;
-  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+  transition: background-color 160ms ease, color 160ms ease;
 }
 /* A marcada se distingue por mais que a cor — o peso do texto muda junto, para
    a diferença sobreviver em tela sem cor fiel ou em modo de alto contraste. */
 .chip-conta.ativo {
   background: var(--marca);
   color: var(--marca-tinta);
-  border-color: var(--marca);
   font-weight: 800;
 }
 .chip-conta:focus-visible { outline: 2px solid var(--marca); outline-offset: 2px; }
@@ -905,13 +954,11 @@ main {
    substituiria o conteúdo no nome acessível, e vários leitores de tela
    anunciariam "Valor do gasto" a cada tecla em vez do valor. */
 .valor-rotulo {
-  text-align: right;
   font-size: var(--t-xs);
   text-transform: uppercase;
   letter-spacing: .07em;
-  color: var(--tinta-fraca);
-  font-weight: 650;
-  padding: .3rem .2rem 0;
+  color: var(--escuro-fraca);
+  font-weight: 700;
 }
 
 /* Movimento reduzido. Fica no fim do arquivo para valer sobre tudo acima. */

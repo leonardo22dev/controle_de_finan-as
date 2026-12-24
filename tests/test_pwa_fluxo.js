@@ -23,12 +23,12 @@ function armazenamentoFalso() {
 }
 
 function carregarApp() {
-  const fonte = ['regras.js', 'dados.js', 'parser.js']
+  const fonte = ['regras.js', 'dados.js', 'parser.js', 'icones.js']
     .map((a) => fs.readFileSync(path.join(PWA, a), 'utf8'))
     .join('\n;\n')
     // No navegador `window.Parser = …` cria uma global, então o app.js usa
     // `Parser` solto. Aqui o window é um objeto comum, então declaramos.
-    + '\n;const Parser = window.Parser;\n'
+    + '\n;const Parser = window.Parser;\nconst Icones = window.Icones;\n'
     + fs.readFileSync(path.join(PWA, 'app.js'), 'utf8')
     + '\n;return { processar, registrar, verSaldo, verFaturas, verOrcamento, D,'
     + ' abrirFolha, fecharFolha, moverMes, ehMesCorrente, renderizar, iso, isoHoje,'
@@ -644,6 +644,106 @@ function testarNaoRegrediu() {
   checar('frase sem valor explica', /Escreva como/.test(nada), nada);
 }
 
+const EMOJI = /\p{Extended_Pictographic}/u;
+
+function testarDirecaoConfianca() {
+  grupo('folha na direcao Confianca');
+  const a = carregarApp();
+  a.abrirFolha();
+
+  // Os tiles trocaram emoji por icone.
+  const tile = a.dom.porId('tile-mercado');
+  checar('tile usa svg', tile.querySelector('svg') !== null);
+  const grade = a.dom.porId('grade-categorias').innerHTML;
+  checar('grade sem emoji', !EMOJI.test(grade), grade.slice(0, 80));
+  const enviar = a.dom.porId('btn-enviar');
+  checar('botao de enviar usa o icone',
+    enviar !== null && enviar.innerHTML.includes('<svg'));
+
+  a.dom.clicar('tile-mercado');
+  checar('o valor vive num painel escuro', a.dom.porId('painel-valor') !== null);
+  checar('o visor esta dentro do painel',
+    a.dom.porId('painel-valor').querySelector('#valor-visor') !== null);
+  checar('voltar usa o icone',
+    a.dom.porId('btn-voltar').querySelector('svg') !== null);
+
+  // Valor comprido encolhe em vez de quebrar dentro do painel.
+  const visor = () => a.dom.porId('valor-visor');
+  const teclar = (s) => { for (const d of s) a.dom.clicar('tecla-' + d); };
+  teclar('4500');
+  checar('valor comum fica no tamanho cheio',
+    !visor().classList.contains('longo') && !visor().classList.contains('enorme'));
+  teclar('0000');     // R$ 450.000,00
+  checar('valor longo encolhe', visor().classList.contains('longo'),
+    visor().textContent);
+  teclar('000');      // R$ 450.000.000,00
+  checar('valor enorme encolhe mais', visor().classList.contains('enorme')
+    && !visor().classList.contains('longo'), visor().textContent);
+  a.dom.clicar('tecla-C');
+  checar('C volta ao tamanho cheio',
+    !visor().classList.contains('longo') && !visor().classList.contains('enorme'));
+
+  // A confirmacao usa selo de icone, nao emoji.
+  teclar('4500');
+  a.dom.clicar('btn-lancar');
+  const bolha = a.dom.porId('folha-resposta').filhos[0];
+  checar('confirmacao sem emoji',
+    !EMOJI.test(bolha.innerHTML), bolha.innerHTML.slice(0, 90));
+  checar('confirmacao traz o selo da categoria',
+    bolha.innerHTML.includes('class="selo"') && bolha.innerHTML.includes('<svg'));
+  checar('confirmacao ainda mostra o valor', bolha.innerHTML.includes('45,00'));
+
+  // No balao, "R$" nunca fica numa linha e o numero na outra.
+  checar('valor nao se parte no balao', bolha.innerHTML.includes('R$\u00a045,00'),
+    bolha.innerHTML.slice(0, 200));
+
+  // Saldo, faturas e orcamento tambem — vazios e cheios.
+  const vazio = carregarApp();
+  const b = carregarApp();
+  b.D.criarConta({ nome: 'Nubank', tipo: 'corrente', saldoInicialCentavos: 100000 });
+  b.D.criarConta({ nome: 'Visa', tipo: 'cartao', diaFechamento: 10, diaVencimento: 17 });
+  b.D.definirOrcamento('mercado', 10000);
+  b.D.definirOrcamento('lazer', 10000);
+  b.D.definirOrcamento('saude', 10000);
+  const alertas = b.processar('gastei 85 no mercado').join('')
+    + b.processar('gastei 150 no cinema no cartao').join('');
+  checar('aviso de orcamento sem emoji', !EMOJI.test(alertas), limpo(alertas));
+  checar('aviso diz o estado por escrito', /Aten[çc][ãa]o/.test(alertas), limpo(alertas));
+  for (const r of [b.verSaldo(), b.verFaturas(), b.verOrcamento(),
+    vazio.verSaldo(), vazio.verFaturas(), vazio.verOrcamento()]) {
+    checar('resposta sem emoji', !EMOJI.test(r), limpo(r).slice(0, 90));
+  }
+  checar('saldo usa icone de tipo de conta', b.verSaldo().includes('<svg'));
+  checar('fatura usa o selo', b.verFaturas().includes('class="selo"'));
+  const orc = limpo(b.verOrcamento());
+  checar('orcamento diz o estado por escrito',
+    /estourado/.test(orc) && /perto do limite/.test(orc) && /dentro do limite/.test(orc), orc);
+
+  // As frases de ajuda nao citam mais o caractere do menu.
+  const semConta = carregarApp().processar('gastei 200 no cartao').join('');
+  checar('ajuda nao cita o glifo do menu',
+    ![semConta, vazio.verSaldo(), vazio.verFaturas(), vazio.verOrcamento()]
+      .some((r) => r.includes('⋯')));
+
+  // Apagar e conversa fiada.
+  const apagado = b.processar('apaga o ultimo').join('');
+  checar('apagar usa o selo sem emoji',
+    !EMOJI.test(apagado) && apagado.includes('class="selo"'), limpo(apagado));
+  for (const frase of ['oi', 'blablabla']) {
+    checar(`"${frase}" responde sem emoji`, !EMOJI.test(b.processar(frase).join('')));
+  }
+
+  // Extrato: despesa, receita e transferencia com icone.
+  const c = carregarApp();
+  c.processar('gastei 45 no mercado');
+  c.processar('recebi 3000 de salario');
+  c.renderizar();
+  const extrato = c.dom.porId('transacoes-conteudo').innerHTML;
+  checar('extrato usa icones sem emoji',
+    (extrato.match(/<svg/g) || []).length === 2 && !EMOJI.test(extrato),
+    extrato.slice(0, 120));
+}
+
 // ---------------------------------------------------------------------------
 
 function main() {
@@ -667,6 +767,7 @@ function main() {
   testarAlertaOrcamento();
   testarApagarParcelamento();
   testarNaoRegrediu();
+  testarDirecaoConfianca();
 
   console.log('\n' + '='.repeat(60));
   if (falhas.length) {

@@ -289,12 +289,23 @@ function renderOrcamento() {
   $('#orcamento-conteudo').innerHTML = html;
 }
 
+/* O ícone de um lançamento. Categoria que o conjunto não desenha cai no
+   neutro, nunca em buraco. */
+const iconeDe = (categoria) => (Icones.tem(categoria) ? categoria : 'outros');
+
+/* Ícone + texto, o arranjo de toda resposta que antes começava com emoji.
+   `texto` já vem como HTML: quem chama escapa o que veio do usuário. */
+function selo(nome, texto) {
+  return `<span class="selo">${Icones.svg(nome, 18)}`
+    + `<span class="selo-texto">${texto}</span></span>`;
+}
+
 function itemLancamento(l) {
   const ehTransferencia = l.tipo === 'transferencia';
   const nome = ehTransferencia
     ? 'Transferência'
     : (Parser.ROTULOS[l.categoria] || l.categoria);
-  const icone = ehTransferencia ? '🔄' : (Parser.ICONES[l.categoria] || '📦');
+  const icone = Icones.svg(ehTransferencia ? 'transferencia' : iconeDe(l.categoria));
   const sinal = l.tipo === 'receita' ? '+' : (ehTransferencia ? '' : '−');
 
   // Marcas que explicam de onde veio o lançamento sem abrir nada.
@@ -403,7 +414,6 @@ function registrar(tipo, args) {
 
   const primeiro = D.obterLancamento(ids[0]);
   const rotulo = Parser.ROTULOS[categoria] || categoria;
-  const icone = Parser.ICONES[categoria] || (tipo === 'gasto' ? '💸' : '💰');
   const conta = contaId === null ? null : D.obterConta(contaId);
   const onde = conta ? ` · ${escapar(conta.nome)}` : '';
 
@@ -411,7 +421,7 @@ function registrar(tipo, args) {
   // achar que lançou no cartão quando não lançou.
   const semConta = args.conta && contaId === null
     ? '<span class="sub">Nenhuma conta cadastrada para isso — '
-      + 'crie em ⋯ → Nova conta.</span>'
+      + 'crie uma no menu, em Contas e cartões.</span>'
     : '';
 
   if (parcelas > 1) {
@@ -421,13 +431,13 @@ function registrar(tipo, args) {
         + ` até ${dataExtenso(ultimo.faturaEm)}</span>`
       : `<span class="sub">De ${dataExtenso(primeiro.data)}`
         + ` a ${dataExtenso(ultimo.data)}</span>`;
-    return `${icone} <strong>${brl(centavos)}</strong> em ${parcelas}x de `
-      + `<strong>${brl(primeiro.valorCentavos)}</strong> · ${escapar(rotulo)}${onde}`
+    return selo(iconeDe(categoria), `<strong>${brl(centavos)}</strong> em ${parcelas}x de `
+      + `<strong>${brl(primeiro.valorCentavos)}</strong> · ${escapar(rotulo)}${onde}`)
       + `<span class="sub">${escapar(primeiro.descricao)}</span>`
       + faturas + semConta + alertaOrcamento(tipo, categoria);
   }
 
-  return confirmacaoDeUm(tipo, centavos, categoria, primeiro, onde)
+  return confirmacaoDeUm(centavos, categoria, primeiro, onde)
     + semConta + alertaOrcamento(tipo, categoria);
 }
 
@@ -435,16 +445,16 @@ function registrar(tipo, args) {
    a frase digitada e a grade. Num lugar só de propósito — duas montagens
    separadas divergiriam com o tempo, e a pessoa veria respostas diferentes
    para a mesma coisa. */
-function confirmacaoDeUm(tipo, centavos, categoria, lancamento, onde) {
+function confirmacaoDeUm(centavos, categoria, lancamento, onde) {
   const rotulo = Parser.ROTULOS[categoria] || categoria;
-  const icone = Parser.ICONES[categoria] || (tipo === 'gasto' ? '💸' : '💰');
   const quando = lancamento.data === isoHoje()
     ? 'hoje' : dataExtenso(lancamento.data);
   const fatura = lancamento.faturaEm
     ? `<span class="sub">Entra na fatura que vence ${dataExtenso(lancamento.faturaEm)}</span>`
     : '';
 
-  return `${icone} <strong>${brl(centavos)}</strong> · ${escapar(rotulo)}${onde || ''}`
+  return selo(iconeDe(categoria),
+    `<strong>${brl(centavos)}</strong> · ${escapar(rotulo)}${onde || ''}`)
     + `<span class="sub">${escapar(lancamento.descricao)} — ${quando}</span>`
     + fatura;
 }
@@ -473,7 +483,7 @@ function lancarRapido(categoria, centavos, contaId) {
     ? null : D.obterConta(contaId);
   const onde = conta ? ` · ${escapar(conta.nome)}` : '';
 
-  return confirmacaoDeUm('gasto', centavos, categoria, lancamento, onde)
+  return confirmacaoDeUm(centavos, categoria, lancamento, onde)
     + alertaOrcamento('gasto', categoria);
 }
 
@@ -518,11 +528,11 @@ function alertaOrcamento(tipo, categoria) {
     .find((x) => x.categoria === categoria);
   if (!s) return '';
   if (s.estourou) {
-    return `<span class="sub alerta">⚠️ Orçamento de ${escapar(Parser.ROTULOS[categoria] || categoria)}`
+    return `<span class="sub alerta">Atenção: orçamento de ${escapar(Parser.ROTULOS[categoria] || categoria)}`
       + ` estourou: ${brl(s.gasto)} de ${brl(s.limite)}</span>`;
   }
   if (s.alerta) {
-    return `<span class="sub alerta">⚠️ Orçamento de ${escapar(Parser.ROTULOS[categoria])}:`
+    return `<span class="sub alerta">Atenção: orçamento de ${escapar(Parser.ROTULOS[categoria])}:`
       + ` ${brl(s.gasto)} de ${brl(s.limite)} — restam ${brl(s.restante)}</span>`;
   }
   return '';
@@ -589,11 +599,11 @@ function apagarUltimo() {
   // seguintes — o parcelamento sai inteiro.
   if (l.parcelaGrupo) {
     const restantes = D.apagarGrupo(l.parcelaGrupo);
-    return `🗑 Parcelamento apagado: ${restantes + 1} parcelas de `
-      + `<strong>${escapar(l.descricao)}</strong>`;
+    return selo('apagar', `Parcelamento apagado: ${restantes + 1} parcelas de `
+      + `<strong>${escapar(l.descricao)}</strong>`);
   }
-  return `🗑 Apagado: <strong>${brl(l.valorCentavos)}</strong> · `
-    + `${escapar(Parser.ROTULOS[l.categoria] || l.categoria)}`;
+  return selo('apagar', `Apagado: <strong>${brl(l.valorCentavos)}</strong> · `
+    + `${escapar(Parser.ROTULOS[l.categoria] || l.categoria)}`);
 }
 
 /* ------------------------------------------- respostas de conta e cartão --- */
@@ -602,7 +612,7 @@ function verSaldo() {
   const contas = D.contas();
   if (!contas.length) {
     return 'Você ainda não cadastrou nenhuma conta.'
-      + '<span class="sub">Toque em ⋯ → Nova conta para começar.</span>';
+      + '<span class="sub">Para começar, abra o menu e toque em Contas e cartões.</span>';
   }
 
   let html = '<strong>Saldo das contas</strong>';
@@ -611,12 +621,13 @@ function verSaldo() {
     const saldo = D.saldoConta(c.id);
     if (c.tipo === 'cartao') {
       const divida = -saldo;
-      html += `<span class="sub">💳 ${escapar(c.nome)} · `
-        + (divida > 0 ? `devendo ${brl(divida)}` : 'sem dívida') + '</span>';
+      html += `<span class="sub">` + selo('cartao', `${escapar(c.nome)} · `
+        + (divida > 0 ? `devendo ${brl(divida)}` : 'sem dívida')) + '</span>';
     } else {
       disponivel += saldo;
-      const icone = c.tipo === 'dinheiro' ? '💵' : '🏦';
-      html += `<span class="sub">${icone} ${escapar(c.nome)} · ${brl(saldo)}</span>`;
+      // Poupança não tem desenho próprio: fica com o de banco.
+      const icone = c.tipo === 'dinheiro' ? 'dinheiro' : 'corrente';
+      html += `<span class="sub">${selo(icone, `${escapar(c.nome)} · ${brl(saldo)}`)}</span>`;
     }
   }
   return html + `<span class="sub"><strong>Disponível (fora o cartão): `
@@ -627,17 +638,17 @@ function verFaturas() {
   const cartoes = D.contas().filter((c) => c.tipo === 'cartao');
   if (!cartoes.length) {
     return 'Você ainda não cadastrou nenhum cartão.'
-      + '<span class="sub">Toque em ⋯ → Nova conta e escolha "cartão de crédito".</span>';
+      + '<span class="sub">No menu, em Contas e cartões, escolha "cartão de crédito".</span>';
   }
 
   let html = '<strong>Faturas em aberto</strong>';
   for (const c of cartoes) {
     const abertas = D.faturasEmAberto(c.id);
     if (!abertas.length) {
-      html += `<span class="sub">💳 ${escapar(c.nome)} · nada em aberto</span>`;
+      html += `<span class="sub">${selo('cartao', `${escapar(c.nome)} · nada em aberto`)}</span>`;
       continue;
     }
-    html += `<span class="sub"><strong>💳 ${escapar(c.nome)}</strong></span>`;
+    html += `<span class="sub">${selo('cartao', `<strong>${escapar(c.nome)}</strong>`)}</span>`;
     for (const f of abertas) {
       html += `<span class="sub">vence ${dataExtenso(f.faturaEm)}: `
         + `${brl(f.total)} · ${f.qtd} compra${f.qtd === 1 ? '' : 's'}</span>`;
@@ -653,15 +664,19 @@ function verOrcamento() {
 
   if (!situacao.length) {
     return 'Você ainda não definiu nenhum <strong>orçamento</strong>.'
-      + '<span class="sub">Toque em ⋯ → Orçamentos para definir um limite por '
+      + '<span class="sub">No menu, toque em Orçamentos para definir um limite por '
       + 'categoria. Aí eu aviso quando chegar perto.</span>';
   }
 
   let html = '<strong>Orçamento do mês</strong>';
   for (const s of situacao) {
-    const marca = s.estourou ? '🔴' : (s.alerta ? '🟡' : '🟢');
-    html += `<span class="sub">${marca} ${escapar(Parser.ROTULOS[s.categoria] || s.categoria)}`
-      + ` · ${brl(s.gasto)} de ${brl(s.limite)} (${Math.round(s.fracao * 100)}%)</span>`;
+    // O estado vai escrito; a cor só reforça.
+    const [classe, estado] = s.estourou ? ['estourou', 'estourado']
+      : (s.alerta ? ['alerta', 'perto do limite'] : ['ok', 'dentro do limite']);
+    html += `<span class="sub ${classe}">` + selo(iconeDe(s.categoria),
+      `${escapar(Parser.ROTULOS[s.categoria] || s.categoria)}`
+      + ` · ${brl(s.gasto)} de ${brl(s.limite)} (${Math.round(s.fracao * 100)}%, ${estado})`)
+      + '</span>';
   }
   return html;
 }
@@ -683,8 +698,8 @@ function processar(mensagem) {
     else if (nome === 'ver_saldo') respostas.push(verSaldo());
     else if (nome === 'ver_faturas') respostas.push(verFaturas());
     else if (nome === 'ver_orcamento') respostas.push(verOrcamento());
-    else if (args.motivo === 'saudacao') respostas.push('Oi! 👋 ' + AJUDA);
-    else if (args.motivo === 'nao_entendi') respostas.push('Não entendi essa. 🤔 ' + AJUDA);
+    else if (args.motivo === 'saudacao') respostas.push('Oi! ' + AJUDA);
+    else if (args.motivo === 'nao_entendi') respostas.push('Não entendi essa. ' + AJUDA);
     else respostas.push(AJUDA);
   }
   return respostas;
@@ -730,7 +745,7 @@ function renderGrade() {
 
   $('#grade-categorias').innerHTML = ordem.map((c) => `
     <button class="tile-cat" id="tile-${c}" data-cat="${c}" type="button">
-      <span class="tile-icone" aria-hidden="true">${Parser.ICONES[c] || '📦'}</span>
+      <span class="tile-icone" aria-hidden="true">${Icones.svg(iconeDe(c), 24)}</span>
       <span class="tile-nome">${escapar(Parser.ROTULOS[c] || c)}</span>
     </button>`).join('');
 }
@@ -816,7 +831,6 @@ function renderPassoValor(categoria) {
   valorAtual = 0;
 
   const rotulo = Parser.ROTULOS[categoria] || categoria;
-  const icone = Parser.ICONES[categoria] || '📦';
 
   const teclas = TECLAS.map((t) => `
     <button class="tecla ${t === 'C' || t === 'apagar' ? 'tecla-aux' : ''}"
@@ -850,15 +864,19 @@ function renderPassoValor(categoria) {
   }
 
   $('#passo-valor').innerHTML = `
-    <div class="valor-topo">
-      <button class="btn-voltar" id="btn-voltar" type="button">‹ voltar</button>
-      <span class="valor-cat">
-        <span aria-hidden="true">${icone}</span> ${escapar(rotulo)}
-      </span>
+    <div id="painel-valor">
+      <div class="valor-topo">
+        <button class="btn-voltar" id="btn-voltar" type="button">
+          ${Icones.svg('voltar', 16)} voltar
+        </button>
+        <span class="valor-cat">
+          ${Icones.svg(iconeDe(categoria), 18)} ${escapar(rotulo)}
+        </span>
+      </div>
+      <div class="valor-rotulo" id="valor-rotulo">Valor</div>
+      <div class="valor-visor" id="valor-visor" aria-live="polite">${brl(0)}</div>
     </div>
     ${fileira}
-    <div class="valor-rotulo" id="valor-rotulo">Valor</div>
-    <div class="valor-visor" id="valor-visor" aria-live="polite">${brl(0)}</div>
     <div class="teclado" id="teclado" role="group" aria-label="Teclado numérico">
       ${teclas}
     </div>
@@ -866,7 +884,12 @@ function renderPassoValor(categoria) {
 }
 
 function atualizarVisor() {
-  $('#valor-visor').textContent = brl(valorAtual);
+  const visor = $('#valor-visor');
+  const texto = brl(valorAtual);
+  visor.textContent = texto;
+  // Valor comprido desce um degrau da escala em vez de quebrar no painel.
+  visor.classList.toggle('longo', texto.length >= 12 && texto.length < 15);
+  visor.classList.toggle('enorme', texto.length >= 15);
   // Nunca gravar valor que ninguém quis: o botão só existe de verdade acima
   // de zero.
   $('#btn-lancar').disabled = valorAtual === 0;
@@ -901,7 +924,8 @@ function fecharFolha() {
 function bolha(html, quem) {
   const el = document.createElement('div');
   el.className = `bolha ${quem}`;
-  el.innerHTML = html;
+  // Espaço que não quebra: "R$" numa linha e o número na outra lê como erro.
+  el.innerHTML = html.replace(/R\$ /g, 'R$\u00a0');
   const cx = $('#folha-resposta');
   cx.appendChild(el);
   cx.scrollTop = cx.scrollHeight;
@@ -1117,7 +1141,7 @@ function formPagarFatura(cartaoId, faturaEm) {
 
   if (!origens.length) {
     return `<p class="form-dica">Você precisa de uma conta (corrente, poupança
-      ou dinheiro) para pagar a fatura. Crie uma em ⋯ → Nova conta.</p>`;
+      ou dinheiro) para pagar a fatura. Crie uma no menu, em Contas e cartões.</p>`;
   }
 
   const opcoes = origens
@@ -1179,6 +1203,7 @@ const jaInstalado = () => window.matchMedia('(display-mode: standalone)').matche
 
 document.addEventListener('DOMContentLoaded', () => {
   renderizar();
+  $('#btn-enviar').innerHTML = Icones.svg('enviar', 20);
 
   $('#mes-ant').addEventListener('click', () => moverMes(-1));
   $('#mes-prox').addEventListener('click', () => { if (!ehMesCorrente()) moverMes(1); });
