@@ -9,35 +9,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const { criarDomFalso, montarArvore } = require('./dom-falso');
 
 const PWA = path.join(__dirname, '..', 'pwa');
-
-/* DOM mínimo. O app.js só toca o DOM dentro de funções de interface e no
-   DOMContentLoaded — que nunca é disparado aqui. O que sobra é `escapar()`,
-   que usa createElement para escapar HTML. */
-function domFalso() {
-  const criar = () => {
-    const el = {
-      _texto: '',
-      set textContent(v) { this._texto = String(v); },
-      get textContent() { return this._texto; },
-      get innerHTML() {
-        return this._texto
-          .replace(/&/g, '&amp;')
-          .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;')
-          .replace(/"/g, '&quot;');
-      },
-    };
-    return el;
-  };
-  return {
-    createElement: criar,
-    addEventListener: () => {},
-    querySelector: () => null,
-    querySelectorAll: () => [],
-  };
-}
 
 function armazenamentoFalso() {
   const mapa = new Map();
@@ -56,21 +30,40 @@ function carregarApp() {
     // `Parser` solto. Aqui o window é um objeto comum, então declaramos.
     + '\n;const Parser = window.Parser;\n'
     + fs.readFileSync(path.join(PWA, 'app.js'), 'utf8')
-    + '\n;return { processar, registrar, verSaldo, verFaturas, verOrcamento, D };';
+    + '\n;return { processar, registrar, verSaldo, verFaturas, verOrcamento, D,'
+    + ' abrirFolha, fecharFolha, moverMes, ehMesCorrente, renderizar, iso, isoHoje };';
 
+  const dom = criarDomFalso();
+
+  /* Monta o index.html DE VERDADE na árvore, e só então dispara o
+     DOMContentLoaded. Sem isso os ouvintes do app nunca seriam registrados e
+     os testes de toque passariam sem exercitar nada. Com isso, o que está
+     sendo testado é a amarração real entre o HTML publicado e o JS. */
+  const html = fs.readFileSync(path.join(PWA, 'index.html'), 'utf8');
+  const corpo = html.slice(html.indexOf('<body>') + 6, html.indexOf('</body>'));
+  montarArvore(corpo, dom.raiz);
+
+  const ouvintesJanela = {};
   const janela = {
     localStorage: armazenamentoFalso(),
-    addEventListener: () => {},
+    addEventListener: (tipo, fn) => {
+      (ouvintesJanela[tipo] = ouvintesJanela[tipo] || []).push(fn);
+    },
     matchMedia: () => ({ matches: false }),
     navigator: { userAgent: 'node', standalone: false },
   };
-  const documento = domFalso();
 
   // eslint-disable-next-line no-new-func
-  return new Function('window', 'document', 'navigator', 'alert', 'confirm',
-    'localStorage', fonte)(
-    janela, documento, janela.navigator, () => {}, () => true, janela.localStorage,
+  const api = new Function('window', 'document', 'navigator', 'alert', 'confirm',
+    'localStorage', 'setTimeout', fonte)(
+    janela, dom.document, janela.navigator, () => {}, () => true,
+    janela.localStorage, () => {},
   );
+
+  // Dispara o DOMContentLoaded, que é onde o app registra tudo.
+  dom.raiz.dispatchEvent('DOMContentLoaded');
+
+  return { ...api, dom, janela };
 }
 
 let passou = 0;
@@ -86,6 +79,38 @@ function checar(nome, ok, detalhe) {
 const limpo = (html) => String(html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 
 // ---------------------------------------------------------------------------
+
+function testarAmarracaoViva() {
+  grupo('a amarracao do DOM esta viva');
+  const a = carregarApp();
+
+  // Se estes falharem, todo teste de toque abaixo passaria sem exercitar nada:
+  // significaria que o DOMContentLoaded nao registrou os ouvintes do app.
+  checar('index.html entrou na arvore', a.dom.porId('folha') !== null);
+  checar('folha comeca escondida', a.dom.porId('folha').hidden === true);
+
+  a.dom.clicar('fab');
+  checar('clicar no + abre a folha', a.dom.porId('folha').hidden === false);
+
+  a.dom.clicar('veu');
+  checar('clicar no veu fecha a folha', a.dom.porId('folha').hidden === true);
+
+  a.dom.clicar('nav-transacoes');
+  checar('clicar em Transacoes troca de tela',
+    a.dom.porId('tela-inicio').hidden === true);
+  a.dom.clicar('nav-inicio');
+  checar('clicar em Inicio volta', a.dom.porId('tela-inicio').hidden === false);
+
+  // O menu e onde ficam contas e orcamentos.
+  a.dom.clicar('menu-btn');
+  checar('menu abre', a.dom.porId('menu').hidden === false);
+  a.dom.clicar('nova-conta');
+  checar('Nova conta abre a folha de formulario',
+    a.dom.porId('folha-form').hidden === false);
+  checar('formulario de conta foi montado',
+    a.dom.porId('conta-nome') !== null);
+}
+
 
 function testarGastoSimples() {
   grupo('digitar um gasto');
@@ -242,6 +267,7 @@ function main() {
   console.log('  finance-bot · fluxo do PWA (app.js real)');
   console.log('='.repeat(60));
 
+  testarAmarracaoViva();
   testarGastoSimples();
   testarCartaoSemConta();
   testarParcelamentoNoCartao();
