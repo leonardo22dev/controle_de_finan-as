@@ -284,6 +284,22 @@ function testarSistemaVisual() {
   checar('nenhum font-size fora da escala', avulsos.length === 0,
     'use var(--t-*) em vez de: ' + JSON.stringify(avulsos));
 
+  // A escala é em rem: em px, a letra ignora o tamanho de fonte que a pessoa
+  // escolheu no navegador.
+  const escala = Object.keys(claro).filter((t) => t.startsWith('--t-'));
+  const emRem = (v) => /^(\d*\.)?\d+rem$/.test(v);
+  for (const [nome, tema] of [['claro', claro], ['escuro', escuro]]) {
+    const foraDeRem = escala.filter((t) => !emRem(tema[t]))
+      .map((t) => `${t}: ${tema[t]}`);
+    checar(`toda a escala de tipo está em rem (${nome})`,
+      escala.length > 0 && foraDeRem.length === 0, JSON.stringify(foraDeRem));
+  }
+  // --t-lg é a letra de #entrada e .campo input: abaixo de 16px o Safari do
+  // iPhone dá zoom ao focar o campo.
+  checar('--t-lg vale ao menos 1rem',
+    emRem(claro['--t-lg'] || '') && parseFloat(claro['--t-lg']) >= 1,
+    '--t-lg: ' + claro['--t-lg']);
+
   // Movimento.
   checar('ha transicao em estado tocavel',
     /transition:[^;]*(140|160)ms/.test(css), 'nenhuma transicao de 160ms');

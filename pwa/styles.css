@@ -38,10 +38,17 @@
   --sombra-2:    0 -6px 28px rgb(15 23 42 / .22);                              /* folha */
   --sombra-acao: 0 4px 14px rgb(30 64 175 / .40);                              /* botão principal */
 
-  /* Escala de tipo. */
-  --t-micro: 11px;  --t-xs:  12px;  --t-sm:  13px;
-  --t-md:    15px;  --t-lg:  17px;  --t-xl:  20px;
-  --t-2xl:   26px;  --t-3xl: 34px;  --t-4xl: 44px;
+  /* Escala de tipo. Em rem, para acompanhar o tamanho de fonte do navegador;
+     ao lado, o tamanho numa raiz de 16px. */
+  --t-micro: 0.6875rem;  /* 11px */
+  --t-xs:    0.75rem;    /* 12px */
+  --t-sm:    0.8125rem;  /* 13px */
+  --t-md:    0.9375rem;  /* 15px */
+  --t-lg:    1.0625rem;  /* 17px */
+  --t-xl:    1.25rem;    /* 20px */
+  --t-2xl:   1.625rem;   /* 26px */
+  --t-3xl:   2.125rem;   /* 34px */
+  --t-4xl:   2.75rem;    /* 44px */
 
   /* Espaço. */
   --e1: 4px;   --e2: 8px;   --e3: 12px;  --e4: 16px;
