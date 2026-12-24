@@ -4,9 +4,12 @@
  *  - mesma moldura: caixa 24, traço 1,9, `currentColor`, sem preenchimento;
  *  - nada desenhado fora da caixa;
  *  - retas verticais e horizontais de <path> lado a lado ficam a 4 unidades ou
- *    mais entre centros (~2px de vão a 22px), salvo as exceções que ele lista.
+ *    mais entre centros (~2px de vão a 22px), salvo as exceções que ele lista;
+ *  - dois <rect> do mesmo ícone ficam a 4 unidades ou mais um do outro, na
+ *    horizontal ou na vertical.
  *
- * O que ele NÃO garante: curvas, diagonais, <rect> e <circle> não são medidos,
+ * O que ele NÃO garante: curvas, diagonais e <circle> não são medidos, nem a
+ * distância de um <rect> a um <path> ou <circle>,
  * e há vãos e detalhes abaixo de 2px (em `dinheiro`, `apagar`, `corrente` e nas
  * rodas de `transporte` e `mercado`, por exemplo), aceitos porque leem bem.
  * Desenho novo ou alterado: renderize a 22px e olhe. Teste não vê forma.

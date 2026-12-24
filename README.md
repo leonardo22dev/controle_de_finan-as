@@ -86,9 +86,10 @@ node tests\test_pwa.js         # regras de fatura e parcela + interpretador
 node tests\test_pwa_dados.js   # armazenamento, contas, cartão, orçamento
 node tests\test_pwa_shell.js   # amarração entre app.js, index.html e CSS
 node tests\test_pwa_fluxo.js   # fluxo real: toque e frase -> lançamento
+node tests\test_icones.js      # moldura dos ícones, traços colados, categoria sem ícone
 ```
 
-São **712 checagens** no total — 382 em Python, 330 em JS. Todas rodam offline,
+São **1357 checagens** no total — 382 em Python, 975 em JS. Todas rodam offline,
 sem chave de API.
 
 `test_pwa_fluxo.js` carrega o `app.js` e o `index.html` **de verdade** num DOM
@@ -215,7 +216,7 @@ de verdade, incluindo a idempotência do webhook.
 
 ## App no celular (PWA) — `pwa/`
 
-<img src="pwa/preview.png" width="300" alt="Tela inicial do app: saldo do mês, pílulas de receitas e despesas, barra de composição e categorias ranqueadas">
+<img src="pwa/preview.png" width="300" alt="Tela inicial do app no tema claro: cartões brancos sobre fundo cinza-azulado com o saldo do mês, receitas e despesas, barra de composição e categorias ranqueadas; botão azul de novo lançamento entre as abas Início e Transações">
 
 Uma segunda interface, **independente do bot**: roda no Android e no iPhone,
 instala na tela inicial com ícone, funciona offline e **não usa servidor
@@ -256,6 +257,40 @@ Duas telas + folhas:
 | **⋯ → Orçamentos** | limite por categoria, com aviso em 80% e no estouro |
 
 O seletor de mês no topo vale para as duas telas.
+
+### Aparência
+
+A direção é contraste alto, azul como acento e um painel escuro que aparece num
+lugar só: o valor sendo digitado no teclado. O app segue o tema claro ou escuro
+do sistema. O porquê de cada escolha está na
+[spec](docs/superpowers/specs/2026-12-24-sistema-visual-design.md).
+
+- **Tokens** no topo de `pwa/styles.css`: paleta (com valores para os dois
+  temas), uma escala de tipo com 9 tamanhos, uma de espaçamento, uma de raio e
+  três níveis de sombra.
+- **Tipo em `rem`**, de 11 a 44px numa raiz de 16px. Quem aumenta a fonte no
+  navegador vê o app acompanhar.
+- **31 ícones de traço** em `pwa/icones.js`, em caixa 24 e traço 1,9. Herdam a
+  cor do texto ao redor (`currentColor`), nunca a da categoria: cor de categoria
+  é informação do gráfico.
+- **Fonte no próprio app:** Plus Jakarta Sans (400, 600, 700 e 800), em
+  `pwa/fontes/` e no cache do service worker. Sem CDN, funciona offline. Licença
+  SIL OFL, que vai junto dos arquivos.
+- **Movimento** curto (toque e troca de passo), desligado para quem pede menos
+  movimento no sistema (`prefers-reduced-motion`).
+
+Ficou de fora de propósito:
+
+- **O bot continua com emoji.** No WhatsApp e no CLI a resposta é texto, e ali o
+  emoji é o ícone certo. "Sem emoji" vale só para a interface do app.
+- **`Parser.ICONES` continua em `pwa/parser.js`.** A interface não usa; fica
+  porque o `parser.js` é compartilhado conceitualmente com o bot.
+- Tema escolhido à mão, animação de celebração e ilustração.
+
+**Dívida conhecida:** a 320px de largura, o cabeçalho só cabe com a fonte do
+navegador em 16px. Com 17px o botão ⋯ já passa da borda, e com 20px (125%) fica
+inteiro fora da tela — e é o único caminho para contas, orçamentos, exportar,
+importar e apagar tudo.
 
 ### Como está dividido
 
@@ -303,6 +338,13 @@ Validado com o script de paleta contra as superfícies reais do app (branco e
 ficam abaixo de 3:1 no claro, o que exige rótulos visíveis; as linhas com nome
 e valor cumprem esse papel.
 
+A validação sobreviveu ao redesenho porque ele trocou fundo, acento, tinta e
+sombra, mas não mexeu nos oito slots de categoria nem nas superfícies onde o
+gráfico vive. Mudar qualquer um dos dois pede validar de novo — e repintar
+categoria está fora de questão pelo motivo acima. Pelo mesmo motivo o azul de
+ação é mais escuro que o da primeira categoria (mais claro, no tema escuro):
+"dá para tocar" e "é Alimentação" não podem ter a mesma cor.
+
 ```powershell
 cd pwa
 ..\.venv\Scripts\python.exe -m http.server 8321
@@ -325,7 +367,7 @@ Cloudflare Pages, Netlify e Vercel funcionam igual, com o mesmo custo: zero.
 
 ### Instalar no celular
 
-- **Android/Chrome:** aparece um botão ⬇︎ no cabeçalho, ou *menu → Instalar app*.
+- **Android/Chrome:** aparece um botão de instalar (seta para baixo) no cabeçalho, ou *menu → Instalar app*.
 - **iPhone/Safari:** *Compartilhar → Adicionar à Tela de Início*. O app avisa
   isso sozinho ao detectar iOS. (Não funciona pelo Chrome no iPhone — tem que
   ser o Safari.)
