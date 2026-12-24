@@ -32,7 +32,7 @@ function carregarApp() {
     + fs.readFileSync(path.join(PWA, 'app.js'), 'utf8')
     + '\n;return { processar, registrar, verSaldo, verFaturas, verOrcamento, D,'
     + ' abrirFolha, fecharFolha, moverMes, ehMesCorrente, renderizar, iso, isoHoje,'
-    + ' centavosComDigito, centavosSemDigito };';
+    + ' centavosComDigito, centavosSemDigito, contaLembrada, lembrarConta };';
 
   const dom = criarDomFalso();
 
@@ -230,6 +230,97 @@ function testarTeclado() {
 }
 
 
+function testarContaLembrada() {
+  grupo('conta lembrada');
+  const a = carregarApp();
+
+  checar('sem nada lembrado devolve null', a.contaLembrada() === null,
+    String(a.contaLembrada()));
+
+  const cc = a.D.criarConta({ nome: 'Nubank', tipo: 'corrente' });
+  a.lembrarConta(cc);
+  checar('lembra a conta escolhida', a.contaLembrada() === cc,
+    String(a.contaLembrada()));
+
+  // Foco de revisao 4: conta arquivada nao pode continuar sendo a lembrada.
+  a.D.arquivarConta(cc);
+  checar('conta arquivada deixa de ser lembrada', a.contaLembrada() === null,
+    String(a.contaLembrada()));
+
+  // Conta apagada do armazenamento tambem nao.
+  const b = carregarApp();
+  b.lembrarConta(99999);
+  checar('conta inexistente nao e lembrada', b.contaLembrada() === null,
+    String(b.contaLembrada()));
+}
+
+
+function testarFileiraDeContas() {
+  grupo('fileira de contas no passo do valor');
+
+  // Sem conta cadastrada a fileira nao aparece — a maioria comeca assim.
+  const vazio = carregarApp();
+  vazio.abrirFolha();
+  vazio.dom.clicar('tile-mercado');
+  checar('fileira some quando nao ha conta',
+    vazio.dom.porId('fileira-contas') === null);
+
+  const a = carregarApp();
+  const n1 = a.D.criarConta({ nome: 'Nubank', tipo: 'corrente' });
+  const n2 = a.D.criarConta({ nome: 'Visa', tipo: 'cartao',
+    diaFechamento: 10, diaVencimento: 17 });
+  a.abrirFolha();
+  a.dom.clicar('tile-mercado');
+
+  checar('fileira aparece com conta', a.dom.porId('fileira-contas') !== null);
+  checar('um chip por conta',
+    a.dom.porId('fileira-contas').filhos.length === 2,
+    String(a.dom.porId('fileira-contas').filhos.length));
+  // O padrao e a primeira conta que NAO e cartao: pre-selecionar o cartao
+  // jogaria gasto na fatura de quem so tocou na categoria.
+  checar('a conta comum vem marcada por padrao',
+    a.dom.porId('chip-conta-' + n1).classList.contains('ativo'));
+  checar('o cartao nao vem marcado',
+    !a.dom.porId('chip-conta-' + n2).classList.contains('ativo'));
+
+  // So de cartao cadastrado, ai sim ele e o padrao — nao ha alternativa.
+  const soCartao = carregarApp();
+  const unico = soCartao.D.criarConta({ nome: 'Visa', tipo: 'cartao',
+    diaFechamento: 10, diaVencimento: 17 });
+  soCartao.abrirFolha();
+  soCartao.dom.clicar('tile-mercado');
+  checar('so com cartao, ele e o padrao',
+    soCartao.dom.porId('chip-conta-' + unico).classList.contains('ativo'));
+
+  // Tocar troca a marcacao, sem sair do passo.
+  a.dom.clicar('chip-conta-' + n2);
+  checar('tocar marca a conta tocada',
+    a.dom.porId('chip-conta-' + n2).classList.contains('ativo'));
+  checar('e desmarca a anterior',
+    !a.dom.porId('chip-conta-' + n1).classList.contains('ativo'));
+  checar('continua no passo do valor',
+    a.dom.porId('passo-valor').hidden === false);
+
+  // A escolha vira a lembrada e volta marcada na proxima abertura.
+  a.lembrarConta(n2);
+  a.fecharFolha();
+  a.abrirFolha();
+  a.dom.clicar('tile-lazer');
+  checar('a conta lembrada volta marcada',
+    a.dom.porId('chip-conta-' + n2).classList.contains('ativo'));
+
+  // Conta arquivada sai da fileira.
+  a.D.arquivarConta(n2);
+  a.fecharFolha();
+  a.abrirFolha();
+  a.dom.clicar('tile-lazer');
+  checar('conta arquivada sai da fileira',
+    a.dom.porId('chip-conta-' + n2) === null);
+  checar('e a que sobrou fica marcada',
+    a.dom.porId('chip-conta-' + n1).classList.contains('ativo'));
+}
+
+
 function testarGastoSimples() {
   grupo('digitar um gasto');
   const { processar, D } = carregarApp();
@@ -389,6 +480,8 @@ function main() {
   testarGrade();
   testarEntradaDeValor();
   testarTeclado();
+  testarContaLembrada();
+  testarFileiraDeContas();
   testarGastoSimples();
   testarCartaoSemConta();
   testarParcelamentoNoCartao();

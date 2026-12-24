@@ -671,6 +671,41 @@ function irParaPasso(qual, categoria) {
   if (!naGrade) renderPassoValor(categoria);
 }
 
+/* Conta usada no lançamento rápido da vez anterior. Lembrar poupa um toque
+   em quem usa sempre a mesma conta, que é a maioria. */
+const CHAVE_ULTIMA_CONTA = 'financebot.ultima-conta';
+
+function contaLembrada() {
+  try {
+    const bruto = localStorage.getItem(CHAVE_ULTIMA_CONTA);
+    if (!bruto) return null;
+    const conta = D.obterConta(Number(bruto));
+    // Conta apagada ou arquivada não pode continuar sendo a lembrada: a
+    // fileira apontaria para algo que não está mais lá.
+    if (!conta || conta.arquivada) {
+      localStorage.removeItem(CHAVE_ULTIMA_CONTA);
+      return null;
+    }
+    return conta.id;
+  } catch (e) {
+    return null;                       // modo privado: segue sem lembrar
+  }
+}
+
+function lembrarConta(id) {
+  try {
+    localStorage.setItem(CHAVE_ULTIMA_CONTA, String(id));
+  } catch (e) {
+    /* armazenamento recusou; lembrar é conveniência, não requisito */
+  }
+}
+
+/* Qual conta está marcada no passo do valor agora. */
+function contaEscolhida() {
+  const marcado = $('#passo-valor').querySelector('.chip-conta.ativo');
+  return marcado ? Number(marcado.dataset.conta) : null;
+}
+
 const TECLAS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', 'apagar'];
 const ROTULO_TECLA = { C: 'C', apagar: '⌫' };
 
@@ -690,6 +725,29 @@ function renderPassoValor(categoria) {
       ${ROTULO_TECLA[t] || t}
     </button>`).join('');
 
+  /* A fileira de contas só existe se houver conta cadastrada. A maioria dos
+     clientes começa sem nenhuma, e um seletor de uma coisa só é ruído. */
+  const contas = D.contas();
+  let fileira = '';
+  if (contas.length) {
+    /* Sem conta lembrada, a marcada é a primeira que NÃO é cartão. Deixar o
+       cartão pré-selecionado jogaria gasto na fatura de quem só tocou na
+       categoria e não reparou na fileira — e `D.contas()` ordena por tipo, em
+       que "cartao" vem antes de "corrente" no alfabeto. */
+    const padrao = (contas.find((c) => c.tipo !== 'cartao') || contas[0]).id;
+    const marcada = contaLembrada() === null ? padrao : contaLembrada();
+    fileira = `
+      <div class="fileira-contas" id="fileira-contas" role="group"
+           aria-label="De qual conta saiu">
+        ${contas.map((c) => `
+          <button class="chip-conta${String(c.id) === String(marcada) ? ' ativo' : ''}"
+                  id="chip-conta-${c.id}" data-conta="${c.id}" type="button"
+                  aria-pressed="${String(c.id) === String(marcada)}">
+            ${escapar(c.nome)}
+          </button>`).join('')}
+      </div>`;
+  }
+
   $('#passo-valor').innerHTML = `
     <div class="valor-topo">
       <button class="btn-voltar" id="btn-voltar" type="button">‹ voltar</button>
@@ -697,6 +755,7 @@ function renderPassoValor(categoria) {
         <span aria-hidden="true">${icone}</span> ${escapar(rotulo)}
       </span>
     </div>
+    ${fileira}
     <div class="valor-visor" id="valor-visor" aria-live="polite"
          aria-label="Valor do gasto">${brl(0)}</div>
     <div class="teclado" id="teclado" role="group" aria-label="Teclado numérico">
@@ -1038,6 +1097,17 @@ document.addEventListener('DOMContentLoaded', () => {
     if (tile) { irParaPasso('valor', tile.dataset.cat); return; }
 
     if (e.target.closest('#btn-voltar')) { irParaPasso('grade'); return; }
+
+    const chip = e.target.closest('.chip-conta');
+    if (chip) {
+      for (const outro of $('#passo-valor').querySelectorAll('.chip-conta')) {
+        outro.classList.remove('ativo');
+        outro.setAttribute('aria-pressed', 'false');
+      }
+      chip.classList.add('ativo');
+      chip.setAttribute('aria-pressed', 'true');
+      return;
+    }
 
     const tecla = e.target.closest('.tecla');
     if (tecla) { apertarTecla(tecla.dataset.tecla); }
