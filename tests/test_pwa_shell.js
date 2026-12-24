@@ -417,6 +417,22 @@ function testarInicio() {
       checar(`${tom} passa 4,5:1 na sua pilula (${nome})`, r >= 4.5, r.toFixed(2) + ':1');
     }
   }
+  /* Decisao do parceiro, entre tres alternativas: o painel escuro aparece so no
+     teclado do lancamento. A tela de Inicio segue com cartoes claros, o de
+     saldo inclusive. */
+  const abre = html.indexOf('id="tela-inicio"');
+  const fecha = html.indexOf('</section>', abre);
+  const inicio = html.slice(abre, fecha);
+  checar('a tela de Inicio foi recortada inteira',
+    abre > 0 && fecha > abre && inicio.includes('id="saldo-valor"')
+    && inicio.includes('id="recentes-conteudo"'));
+  checar('o HTML do Inicio nao tem painel escuro', !inicio.includes('painel-valor'));
+  const escurecidas = [...limpo.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter(([, s, corpo]) => /\.card\b|\.saldo-|#card-contas|#tela-inicio/.test(s)
+      && corpo.includes('var(--escuro'))
+    .map(([, s]) => s.trim());
+  checar('cartoes e saldo nao usam as cores do painel escuro',
+    escurecidas.length === 0, JSON.stringify(escurecidas));
   checar('titulo de cartao no tamanho de titulo',
     /font-size:\s*var\(--t-xl\)/.test(regra('.card-titulo')));
   // "R$" numa linha e o numero na outra nao se le como um valor.

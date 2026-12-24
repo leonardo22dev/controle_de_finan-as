@@ -362,7 +362,7 @@ main {
 
 .lanc {
   display: grid;
-  grid-template-columns: 2.5rem 1fr auto;
+  grid-template-columns: 2.25rem 1fr auto;
   align-items: center;
   gap: var(--e2);
   padding: var(--e3) 0;
@@ -376,7 +376,7 @@ main {
 .lanc:active .lanc-icone { background: var(--preenchimento-forte); }
 
 .lanc-icone {
-  width: 2.5rem; height: 2.5rem;
+  width: 2.25rem; height: 2.25rem;
   display: grid; place-items: center;
   border-radius: var(--raio);
   background: var(--preenchimento);
@@ -547,7 +547,7 @@ main {
 
 .conta-linha {
   display: grid;
-  grid-template-columns: 2.5rem minmax(0, 1fr) auto;
+  grid-template-columns: 2.25rem minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--e3);
   padding: var(--e3) 0;
@@ -555,7 +555,7 @@ main {
 }
 
 .conta-icone {
-  width: 2.5rem; height: 2.5rem;
+  width: 2.25rem; height: 2.25rem;
   display: grid; place-items: center;
   border-radius: var(--raio);
   background: var(--preenchimento);

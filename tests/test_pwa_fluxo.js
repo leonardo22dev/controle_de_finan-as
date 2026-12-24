@@ -792,6 +792,7 @@ function testarInicioConfianca() {
   const cc = a.D.criarConta({ nome: 'Nubank', tipo: 'corrente', saldoInicialCentavos: 250000 });
   const visa = a.D.criarConta({ nome: 'Visa', tipo: 'cartao', diaFechamento: 10, diaVencimento: 17 });
   a.D.criarConta({ nome: 'Carteira', tipo: 'dinheiro', saldoInicialCentavos: 5000 });
+  a.D.criarConta({ nome: 'Reserva', tipo: 'poupanca', saldoInicialCentavos: 1000 });
   a.D.registrar({ tipo: 'gasto', valorCentavos: 30000, categoria: 'compras',
     descricao: 'tenis', data: a.isoHoje(), contaId: visa });
   a.D.registrar({ tipo: 'gasto', valorCentavos: 1000, categoria: 'mercado',
@@ -805,17 +806,29 @@ function testarInicioConfianca() {
       !/\p{Extended_Pictographic}/u.test(a.dom.porId(id).innerHTML),
       a.dom.porId(id).innerHTML.slice(0, 80));
   }
-  // Um icone por tipo de conta, na ordem em que as contas aparecem.
-  const icones = (a.dom.porId('contas-conteudo').innerHTML
-    .match(/class="conta-icone"[^>]*>[\s\S]*?<\/svg>/g) || []);
-  checar('contas usam icone de tipo', icones.length === 3, String(icones.length));
-  for (const [nome, marca] of [['corrente', 'M3 9l9-5 9 5Z'],
-    ['cartao', 'M7 15h3'], ['dinheiro', 'r="2.4"']]) {
-    checar(`conta ${nome} tem o seu icone`,
-      icones.filter((i) => i.includes(marca)).length === 1);
+  // O icone tem de ser o do tipo DAQUELA conta: a linha e lida inteira, nome e
+  // desenho juntos. Procurar os desenhos soltos deixaria passar dois trocados.
+  const marcas = { corrente: 'M3 9l9-5 9 5Z', cartao: 'M7 15h3', dinheiro: 'r="2.4"' };
+  const linhas = a.dom.porId('contas-conteudo').innerHTML
+    .split('class="conta-linha"').slice(1);
+  checar('uma linha por conta', linhas.length === 4, String(linhas.length));
+  for (const [conta, tipo] of [['Nubank', 'corrente'], ['Visa', 'cartao'],
+    ['Carteira', 'dinheiro'], ['Reserva', 'corrente']]) {
+    const linha = linhas.find((l) => l.includes(`class="conta-nome">${conta}<`)) || '';
+    const desenhados = Object.keys(marcas).filter((m) => linha.includes(marcas[m]));
+    checar(`${conta} leva o icone de ${tipo}`,
+      desenhados.length === 1 && desenhados[0] === tipo, JSON.stringify(desenhados));
   }
-  checar('o saldo do mes NAO virou painel escuro',
-    a.dom.porId('card-contas').innerHTML.indexOf('painel-valor') === -1);
+  // O que o app.js escreve na tela de Inicio; o HTML fixo e o CSS sao
+  // conferidos em test_pwa_shell.js.
+  for (const id of ['saldo-valor', 'pill-receitas', 'pill-despesas',
+    'contas-conteudo', 'faturas-conteudo', 'orcamento-conteudo',
+    'categorias-conteudo', 'recentes-conteudo']) {
+    const no = a.dom.porId(id);
+    const escrito = String(no.innerHTML) + String(no.textContent);
+    checar(`${id} nao leva o painel escuro`,
+      escrito !== '' && !escrito.includes('painel-valor'));
+  }
 }
 
 // ---------------------------------------------------------------------------
