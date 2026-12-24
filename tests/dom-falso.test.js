@@ -43,6 +43,26 @@ checar('closest acha o ancestral certo',
 montarArvore('<button id="b2" disabled>x</button>', d.raiz);
 checar('lê disabled', d.porId('b2').disabled === true);
 
+console.log('\n[seletor composto]');
+/* `.chip-conta.ativo` é como o app pergunta "qual conta está marcada".
+   Sem suporte a duas classes no mesmo seletor, a busca devolvia null e o app
+   parecia estar errado quando o errado era este utilitário. */
+montarArvore('<div id="caixa">'
+  + '<button id="c1" class="chip-conta">um</button>'
+  + '<button id="c2" class="chip-conta ativo">dois</button>'
+  + '</div>', d.raiz);
+checar('acha pelo seletor composto',
+  d.porId('caixa').querySelector('.chip-conta.ativo') === d.porId('c2'),
+  String(d.porId('caixa').querySelector('.chip-conta.ativo')
+    && d.porId('caixa').querySelector('.chip-conta.ativo').id));
+checar('seletor composto que nao casa devolve null',
+  d.porId('caixa').querySelector('.chip-conta.inexistente') === null);
+checar('querySelectorAll de uma classe acha os dois',
+  d.porId('caixa').querySelectorAll('.chip-conta').length === 2,
+  String(d.porId('caixa').querySelectorAll('.chip-conta').length));
+checar('closest com seletor composto sobe certo',
+  d.porId('c2').closest('.chip-conta.ativo') === d.porId('c2'));
+
 console.log('\n' + '='.repeat(60));
 if (falhas.length) {
   console.log(`  ${falhas.length} FALHA(S): ${falhas.join(', ')}`);

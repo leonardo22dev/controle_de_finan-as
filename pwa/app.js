@@ -427,13 +427,74 @@ function registrar(tipo, args) {
       + faturas + semConta + alertaOrcamento(tipo, categoria);
   }
 
-  const quando = primeiro.data === isoHoje() ? 'hoje' : dataExtenso(primeiro.data);
-  const fatura = primeiro.faturaEm
-    ? `<span class="sub">Entra na fatura que vence ${dataExtenso(primeiro.faturaEm)}</span>`
+  return confirmacaoDeUm(tipo, centavos, categoria, primeiro, onde)
+    + semConta + alertaOrcamento(tipo, categoria);
+}
+
+/* A confirmação de um lançamento único, usada pelos DOIS caminhos de entrada:
+   a frase digitada e a grade. Num lugar só de propósito — duas montagens
+   separadas divergiriam com o tempo, e a pessoa veria respostas diferentes
+   para a mesma coisa. */
+function confirmacaoDeUm(tipo, centavos, categoria, lancamento, onde) {
+  const rotulo = Parser.ROTULOS[categoria] || categoria;
+  const icone = Parser.ICONES[categoria] || (tipo === 'gasto' ? '💸' : '💰');
+  const quando = lancamento.data === isoHoje()
+    ? 'hoje' : dataExtenso(lancamento.data);
+  const fatura = lancamento.faturaEm
+    ? `<span class="sub">Entra na fatura que vence ${dataExtenso(lancamento.faturaEm)}</span>`
     : '';
-  return `${icone} <strong>${brl(centavos)}</strong> · ${escapar(rotulo)}${onde}`
-    + `<span class="sub">${escapar(primeiro.descricao)} — ${quando}</span>`
-    + fatura + semConta + alertaOrcamento(tipo, categoria);
+
+  return `${icone} <strong>${brl(centavos)}</strong> · ${escapar(rotulo)}${onde || ''}`
+    + `<span class="sub">${escapar(lancamento.descricao)} — ${quando}</span>`
+    + fatura;
+}
+
+/* Grava um lançamento vindo da grade: categoria escolhida por toque, valor
+   pelo teclado, data sempre hoje. Passa pelo MESMO `D.registrar` da frase
+   digitada, então migração, saldo, fatura e orçamento valem igual. */
+function lancarRapido(categoria, centavos, contaId) {
+  let ids;
+  try {
+    ids = D.registrar({
+      tipo: 'gasto',
+      valorCentavos: centavos,
+      categoria,
+      // O extrato precisa de alguma palavra; inventar texto seria pior.
+      descricao: categoria,
+      data: isoHoje(),
+      contaId: contaId === undefined ? null : contaId,
+    });
+  } catch (e) {
+    return `Não consegui registrar: ${escapar(e.message)}`;
+  }
+
+  const lancamento = D.obterLancamento(ids[0]);
+  const conta = contaId === null || contaId === undefined
+    ? null : D.obterConta(contaId);
+  const onde = conta ? ` · ${escapar(conta.nome)}` : '';
+
+  return confirmacaoDeUm('gasto', centavos, categoria, lancamento, onde)
+    + alertaOrcamento('gasto', categoria);
+}
+
+function lancarPelaGrade() {
+  const botao = $('#btn-lancar');
+  // Valor zero, ou gravação já em curso: o botão travado é a trava.
+  if (botao.disabled) return;
+  // Trava ANTES de gravar — dois toques rápidos gravariam duas vezes.
+  botao.disabled = true;
+
+  const conta = contaEscolhida();
+  const resposta = lancarRapido(categoriaEscolhida, valorAtual, conta);
+  if (conta !== null) lembrarConta(conta);
+
+  bolha(resposta, 'bot');
+
+  // Um lançamento novo cai sempre em hoje. Se a pessoa estava olhando outro
+  // mês, a confirmação sumiria da tela sem isto.
+  mesVisivel = { ano: agora.getFullYear(), mes: agora.getMonth() };
+  renderizar();
+  irParaPasso('grade');
 }
 
 /* Aviso de orçamento junto da confirmação: é o momento em que a informação
@@ -1108,6 +1169,8 @@ document.addEventListener('DOMContentLoaded', () => {
       chip.setAttribute('aria-pressed', 'true');
       return;
     }
+
+    if (e.target.closest('#btn-lancar')) { lancarPelaGrade(); return; }
 
     const tecla = e.target.closest('.tecla');
     if (tecla) { apertarTecla(tecla.dataset.tecla); }

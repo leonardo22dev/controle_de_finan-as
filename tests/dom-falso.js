@@ -173,11 +173,22 @@ function criarElemento(tag, atributos) {
 
 /* ------------------------------------------------------------- seletores */
 
+/* Casa um seletor simples ou composto: `div`, `#id`, `.classe`,
+   `.chip-conta.ativo`, `button.tecla`. O app pergunta "qual conta está
+   marcada" com `.chip-conta.ativo`, então duas classes no mesmo seletor
+   precisam funcionar — sem isso a busca devolve null e o app parece errado
+   quando o errado é este utilitário. */
 function combina(el, seletor) {
   if (!seletor) return false;
-  if (seletor.startsWith('#')) return el.id === seletor.slice(1);
-  if (seletor.startsWith('.')) return el.classList.contains(seletor.slice(1));
-  return el.tagName === seletor.toUpperCase();
+
+  const partes = seletor.trim().match(/[#.]?[^#.\s]+/g);
+  if (!partes) return false;
+
+  return partes.every((parte) => {
+    if (parte.startsWith('#')) return el.id === parte.slice(1);
+    if (parte.startsWith('.')) return el.classList.contains(parte.slice(1));
+    return el.tagName === parte.toUpperCase();
+  });
 }
 
 function caminhar(raiz, visita) {

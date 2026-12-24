@@ -32,7 +32,8 @@ function carregarApp() {
     + fs.readFileSync(path.join(PWA, 'app.js'), 'utf8')
     + '\n;return { processar, registrar, verSaldo, verFaturas, verOrcamento, D,'
     + ' abrirFolha, fecharFolha, moverMes, ehMesCorrente, renderizar, iso, isoHoje,'
-    + ' centavosComDigito, centavosSemDigito, contaLembrada, lembrarConta };';
+    + ' centavosComDigito, centavosSemDigito, contaLembrada, lembrarConta,'
+    + ' lancarRapido };';
 
   const dom = criarDomFalso();
 
@@ -321,6 +322,94 @@ function testarFileiraDeContas() {
 }
 
 
+function testarLancarRapido() {
+  grupo('lancar pela grade');
+  const a = carregarApp();
+  const cc = a.D.criarConta({ nome: 'Nubank', tipo: 'corrente',
+    saldoInicialCentavos: 100000 });
+
+  const r = limpo(a.lancarRapido('mercado', 4590, cc));
+  checar('grava um lancamento', a.D.estado().lancamentos.length === 1,
+    String(a.D.estado().lancamentos.length));
+  const l = a.D.estado().lancamentos[0];
+  checar('grava em centavos', l.valorCentavos === 4590, String(l.valorCentavos));
+  checar('categoria escolhida', l.categoria === 'mercado', l.categoria);
+  checar('descricao e o nome da categoria', l.descricao === 'mercado', l.descricao);
+  checar('data e hoje', l.data === a.isoHoje(), l.data);
+  checar('vai para a conta escolhida', l.contaId === cc, String(l.contaId));
+  checar('confirmacao mostra o valor', r.includes('R$ 45,90'), r);
+  checar('confirmacao igual a da frase digitada', r.includes('Mercado'), r);
+  checar('baixa o saldo da conta', a.D.saldoConta(cc) === 100000 - 4590,
+    String(a.D.saldoConta(cc)));
+
+  // Mesmo caminho do texto: o aviso de orcamento aparece aqui tambem.
+  a.D.definirOrcamento('lazer', 10000);
+  checar('avisa estouro de orcamento',
+    /estourou/i.test(limpo(a.lancarRapido('lazer', 15000, cc))));
+
+  // Sem conta cadastrada o lancamento nasce sem conta, e isso e valido.
+  const b = carregarApp();
+  b.lancarRapido('mercado', 1000, null);
+  checar('sem conta continua valendo',
+    b.D.estado().lancamentos[0].contaId === null);
+}
+
+
+function testarLancarPelaGradeNaTela() {
+  grupo('lancar pela grade, pela tela');
+  const a = carregarApp();
+  const cc = a.D.criarConta({ nome: 'Nubank', tipo: 'corrente',
+    saldoInicialCentavos: 100000 });
+
+  a.abrirFolha();
+  a.dom.clicar('tile-mercado');
+  for (const d of ['4', '5', '0', '0']) a.dom.clicar('tecla-' + d);
+  a.dom.clicar('btn-lancar');
+
+  checar('gravou pela tela', a.D.estado().lancamentos.length === 1,
+    String(a.D.estado().lancamentos.length));
+  checar('gravou o valor digitado',
+    a.D.estado().lancamentos[0].valorCentavos === 4500,
+    String(a.D.estado().lancamentos[0].valorCentavos));
+  checar('voltou para a grade', a.dom.porId('passo-grade').hidden === false);
+  const bolhas = a.dom.porId('folha-resposta').filhos;
+  checar('mostrou a confirmacao na folha',
+    bolhas.length === 1 && bolhas[0].innerHTML.includes('45,00'),
+    bolhas.length ? bolhas[0].innerHTML.slice(0, 120) : 'nenhuma bolha');
+  checar('lembrou a conta usada', a.contaLembrada() === cc,
+    String(a.contaLembrada()));
+
+  // Foco de revisao 1: toque repetido nao duplica.
+  const t = carregarApp();
+  t.abrirFolha();
+  t.dom.clicar('tile-mercado');
+  for (const d of ['4', '5', '0', '0']) t.dom.clicar('tecla-' + d);
+  t.dom.clicar('btn-lancar');
+  t.dom.clicar('btn-lancar');       // segundo toque, logo em seguida
+  checar('toque repetido nao duplica', t.D.estado().lancamentos.length === 1,
+    String(t.D.estado().lancamentos.length));
+
+  // Foco de revisao 5: a confirmacao nao pode sumir porque a pessoa estava
+  // olhando outro mes.
+  const m = carregarApp();
+  m.moverMes(-1);
+  checar('estava olhando outro mes', m.ehMesCorrente() === false);
+  m.abrirFolha();
+  m.dom.clicar('tile-mercado');
+  m.dom.clicar('tecla-5');
+  m.dom.clicar('btn-lancar');
+  checar('volta ao mes corrente depois de lancar', m.ehMesCorrente() === true);
+
+  // Lancar travado nao grava.
+  const z = carregarApp();
+  z.abrirFolha();
+  z.dom.clicar('tile-mercado');
+  z.dom.clicar('btn-lancar');       // valor zero, botao travado
+  checar('botao travado nao grava', z.D.estado().lancamentos.length === 0,
+    String(z.D.estado().lancamentos.length));
+}
+
+
 function testarGastoSimples() {
   grupo('digitar um gasto');
   const { processar, D } = carregarApp();
@@ -482,6 +571,8 @@ function main() {
   testarTeclado();
   testarContaLembrada();
   testarFileiraDeContas();
+  testarLancarRapido();
+  testarLancarPelaGradeNaTela();
   testarGastoSimples();
   testarCartaoSemConta();
   testarParcelamentoNoCartao();
