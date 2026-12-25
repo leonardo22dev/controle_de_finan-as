@@ -200,7 +200,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 
 .mes-nome {
   /* O teto em vw só age com a fonte ampliada em tela estreita. */
-  min-width: min(8.5rem, 45vw);
+  min-width: min(8.5rem, 40vw);
   text-align: center;
   font-weight: 600;
   font-size: var(--t-md);

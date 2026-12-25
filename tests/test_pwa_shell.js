@@ -681,7 +681,7 @@ function testarCromo() {
     sem(regra('.topo')).includes('flex-wrap:wrap')
     && sem(regra('.topo-acoes')).includes('margin-left:auto'), regra('.topo'));
   checar('a largura mínima do mês tem teto relativo à tela',
-    sem(regra('.mes-nome')).includes('min-width:min(8.5rem,45vw)'), regra('.mes-nome'));
+    sem(regra('.mes-nome')).includes('min-width:min(8.5rem,40vw)'), regra('.mes-nome'));
   checar('o painel do menu não fica mais largo que a tela',
     sem(regra('#menu')).includes('min-width:min(15rem,calc(100vw-1.5rem))'), regra('#menu'));
 
