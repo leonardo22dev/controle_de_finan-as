@@ -267,6 +267,11 @@ A seção "O preço de não ter servidor" ganha a regra dos 7 dias e o fato de a
 instalação não carregar o `localStorage`. A contagem de checagens do README
 sobe para o número real medido.
 
+**E apertar o portão do cache junto.** Hoje `tests/test_pwa_shell.js:902` exige
+`gastos-v(1[4-9]|...)`, ou seja `>= v14` — o v14 atual PASSA, então esquecer o
+salto não deixa nada vermelho. Suba o piso do regex para `v1[5-9]` no mesmo
+passo, senão a única guarda do cache não guarda esta tarefa.
+
 - [ ] **Step 7: Run the full battery**
 
 Expected: todas verdes
