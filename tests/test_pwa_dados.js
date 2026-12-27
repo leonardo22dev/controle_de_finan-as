@@ -799,6 +799,32 @@ function testarMaterializar() {
     checar(`escrita recusada apos ${aceitas} nao duplica nem perde`,
       datas === '2026-10-05,2026-11-05,2026-12-05', datas);
   }
+
+  /* Backup editado a mao ou truncado: substituir() nao valida as fixas. Uma
+     sem inicioEm aproveitavel nao pode impedir as outras de sairem. A ruim
+     vence antes (dia 1), para ser a primeira do laco. */
+  const boa = { id: 2, tipo: 'gasto', valorCentavos: 9900, categoria: 'servicos',
+    descricao: 'internet', contaId: null, diaDoMes: 12, inicioEm: '2026-12-12',
+    fimEm: null, ativa: true, ultimaCompetencia: null };
+  for (const [rotulo, estrago] of [
+    ['ausente', { inicioEm: undefined }],
+    ['nulo', { inicioEm: null }],
+    ['em outro formato', { inicioEm: '01/12/2026' }],
+    ['ausente mas ja com competencia', { inicioEm: undefined, ultimaCompetencia: '2026-10' }],
+  ]) {
+    const ruim = { ...boa, id: 1, descricao: 'aluguel', diaDoMes: 1, ...estrago };
+    const m = criarDados(armazenamentoFalso());
+    m.substituir(JSON.parse(JSON.stringify({ versao: 3, lancamentos: [],
+      contas: [], orcamentos: [], recorrencias: [ruim, boa] })));
+    let erro = '';
+    try { m.materializarRecorrencias('2026-12-20'); } catch (e) { erro = e.message; }
+    const saiu = m.estado().lancamentos.map((x) => x.descricao).join();
+    checar(`inicioEm ${rotulo} nao trava as outras fixas`,
+      saiu === 'internet', erro || saiu);
+    checar(`inicioEm ${rotulo} deixa o registro como estava`,
+      m.recorrencias()[0].ultimaCompetencia === (ruim.ultimaCompetencia ?? null),
+      String(m.recorrencias()[0].ultimaCompetencia));
+  }
 }
 
 // ---------------------------------------------------------------------------

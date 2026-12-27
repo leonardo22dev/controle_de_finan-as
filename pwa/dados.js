@@ -399,6 +399,11 @@
       const criados = [];
 
       for (const r of recorrencias()) {
+        /* substituir() não valida o que vem do backup. Fixa sem início
+           aproveitável é pulada, sem lançar nem consertar: estourar aqui
+           travaria todas as outras, sem nada visível quebrar. */
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(r.inicioEm)) continue;
+
         let ano;
         let mes;
         if (r.ultimaCompetencia) {
