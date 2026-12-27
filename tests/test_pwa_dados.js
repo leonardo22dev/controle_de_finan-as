@@ -571,6 +571,83 @@ function testarPersistencia() {
   checar('armazenamento cheio não lança exceção crua', !quebrou);
 }
 
+function testarRecorrenciasCrud() {
+  grupo('criar, pausar e remover fixas');
+  const D = criarDados(armazenamentoFalso());
+  const cc = D.criarConta({ nome: 'Nubank', tipo: 'corrente' });
+
+  const id = D.criarRecorrencia({ valorCentavos: 150000, categoria: 'moradia',
+    descricao: 'aluguel', diaDoMes: 5, inicioEm: '2026-12-05', contaId: cc });
+  const r = D.recorrencias()[0];
+  checar('criar devolve id', Number.isInteger(id) && id > 0, String(id));
+  checar('nasce ativa', r.ativa === true);
+  checar('nasce sem competencia', r.ultimaCompetencia === null);
+  checar('tipo e sempre gasto', r.tipo === 'gasto');
+  checar('guarda o dia', r.diaDoMes === 5);
+  checar('guarda a conta', String(r.contaId) === String(cc));
+  checar('fimEm ausente vira null', r.fimEm === null);
+
+  // Aceita ultimaCompetencia na criacao: e como a interface diz "ja lancei este mes".
+  const id2 = D.criarRecorrencia({ valorCentavos: 5000, categoria: 'assinaturas',
+    descricao: 'streaming', diaDoMes: 1, inicioEm: '2026-12-01',
+    ultimaCompetencia: '2026-12' });
+  checar('aceita competencia inicial',
+    D.recorrencias().find((x) => x.id === id2).ultimaCompetencia === '2026-12');
+
+  // Ordem: dia do mes, depois descricao.
+  checar('ordena por dia do mes', D.recorrencias().map((x) => x.diaDoMes).join() === '1,5');
+
+  // Valor precisa ser centavo inteiro positivo, como em registrar().
+  for (const mau of [0, -1, 10.5, '100']) {
+    let erro = false;
+    try {
+      D.criarRecorrencia({ valorCentavos: mau, categoria: 'outros',
+        descricao: 'x', diaDoMes: 1, inicioEm: '2026-12-01' });
+    } catch (e) { erro = true; }
+    checar('recusa valor ' + JSON.stringify(mau), erro);
+  }
+  for (const dia of [0, 32, 1.5]) {
+    let erro = false;
+    try {
+      D.criarRecorrencia({ valorCentavos: 100, categoria: 'outros',
+        descricao: 'x', diaDoMes: dia, inicioEm: '2026-12-01' });
+    } catch (e) { erro = true; }
+    checar('recusa dia ' + dia, erro);
+  }
+  let contaRuim = false;
+  try {
+    D.criarRecorrencia({ valorCentavos: 100, categoria: 'outros', descricao: 'x',
+      diaDoMes: 1, inicioEm: '2026-12-01', contaId: 9999 });
+  } catch (e) { contaRuim = true; }
+  checar('recusa conta inexistente', contaRuim);
+
+  // Pausar some da lista padrao e volta com o parametro.
+  checar('pausar devolve true', D.pausarRecorrencia(id) === true);
+  checar('pausada sai da lista', D.recorrencias().every((x) => x.id !== id));
+  checar('pausada aparece com incluirPausadas',
+    D.recorrencias(true).some((x) => x.id === id));
+  checar('retomar devolve para a lista',
+    D.pausarRecorrencia(id, true) === true && D.recorrencias().some((x) => x.id === id));
+  checar('pausar id inexistente devolve false', D.pausarRecorrencia(9999) === false);
+
+  // Remover NAO apaga os lancamentos ja criados: eles aconteceram de verdade.
+  const [lanc] = D.registrar({ tipo: 'gasto', valorCentavos: 150000,
+    categoria: 'moradia', descricao: 'aluguel', data: '2026-12-05',
+    contaId: cc, recorrenciaId: id });
+  checar('remover devolve true', D.removerRecorrencia(id) === true);
+  checar('a fixa sumiu', D.recorrencias(true).every((x) => x.id !== id));
+  checar('o lancamento ficou', D.obterLancamento(lanc) !== undefined);
+  checar('o lancamento mantem a origem', D.obterLancamento(lanc).recorrenciaId === id);
+  checar('remover id inexistente devolve false', D.removerRecorrencia(9999) === false);
+
+  // Persiste: outra instancia sobre a mesma chave enxerga a fixa.
+  const arm = armazenamentoFalso();
+  const A = criarDados(arm);
+  A.criarRecorrencia({ valorCentavos: 100, categoria: 'outros', descricao: 'p',
+    diaDoMes: 9, inicioEm: '2026-12-09' });
+  checar('fixa sobrevive ao recarregar', criarDados(arm).recorrencias().length === 1);
+}
+
 // ---------------------------------------------------------------------------
 
 function main() {
@@ -588,6 +665,7 @@ function main() {
   testarOrcamento();
   testarCategoriasMaisUsadas();
   testarPersistencia();
+  testarRecorrenciasCrud();
 
   console.log('\n' + '='.repeat(60));
   if (falhas.length) {

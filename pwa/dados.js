@@ -109,6 +109,7 @@
       const ids = [
         ...dados.lancamentos.map((l) => Number(l.id) || 0),
         ...dados.contas.map((c) => Number(c.id) || 0),
+        ...dados.recorrencias.map((r) => Number(r.id) || 0),
       ];
       return (ids.length ? Math.max(...ids) : 0) + 1;
     }
@@ -314,6 +315,74 @@
       const saíram = antes - dados.lancamentos.length;
       if (saíram) salvar();
       return saíram;
+    }
+
+    /* ------------------------------------------------ contas fixas --- */
+
+    /* Espelha o ORDER BY de app/db.py: por dia do mês, depois descrição. */
+    function recorrencias(incluirPausadas) {
+      return dados.recorrencias
+        .filter((r) => incluirPausadas || r.ativa)
+        .sort((a, b) => (a.diaDoMes === b.diaDoMes
+          ? a.descricao.localeCompare(b.descricao, 'pt-BR')
+          : a.diaDoMes - b.diaDoMes));
+    }
+
+    function obterRecorrencia(id) {
+      return dados.recorrencias.find((r) => String(r.id) === String(id));
+    }
+
+    function criarRecorrencia(entrada) {
+      // Sem Number(): '100' viraria valor válido sem ninguém perceber.
+      const valor = entrada.valorCentavos;
+      if (!Number.isInteger(valor) || valor <= 0) {
+        throw new Error('o valor precisa ser um inteiro de centavos maior que zero');
+      }
+      const dia = entrada.diaDoMes;
+      if (!Number.isInteger(dia) || dia < 1 || dia > 31) {
+        throw new Error('o dia do mês precisa ser um número de 1 a 31');
+      }
+      const contaId = entrada.contaId ?? null;
+      if (contaId !== null && !obterConta(contaId)) {
+        throw new Error(`conta ${contaId} não existe`);
+      }
+
+      const r = {
+        id: proximoId(),
+        tipo: 'gasto',
+        valorCentavos: valor,
+        categoria: entrada.categoria || 'outros',
+        descricao: (entrada.descricao || '').trim() || 'sem descrição',
+        contaId,
+        diaDoMes: dia,
+        inicioEm: entrada.inicioEm,
+        fimEm: entrada.fimEm ?? null,
+        ativa: true,
+        // Quem cria pode informar que o mês corrente já foi lançado à mão.
+        ultimaCompetencia: entrada.ultimaCompetencia ?? null,
+        criadoEm: new Date().toISOString(),
+      };
+      dados.recorrencias.push(r);
+      salvar();
+      return r.id;
+    }
+
+    /* Com `ativa` verdadeiro, retoma: pausa que não se desfaz seria remoção. */
+    function pausarRecorrencia(id, ativa = false) {
+      const r = obterRecorrencia(id);
+      if (!r) return false;
+      r.ativa = ativa;
+      salvar();
+      return true;
+    }
+
+    /* Os lançamentos já gerados ficam: o dinheiro saiu de verdade. */
+    function removerRecorrencia(id) {
+      const i = dados.recorrencias.findIndex((r) => String(r.id) === String(id));
+      if (i < 0) return false;
+      dados.recorrencias.splice(i, 1);
+      salvar();
+      return true;
     }
 
     /* ------------------------------------------------------ consultas --- */
@@ -533,6 +602,8 @@
     return {
       // contas
       contas, obterConta, criarConta, arquivarConta, resolverConta, saldoConta,
+      // fixas
+      recorrencias, criarRecorrencia, pausarRecorrencia, removerRecorrencia,
       // lançamentos
       registrar, transferir, obterLancamento, apagarId, apagarUltimo, apagarGrupo,
       // consultas
