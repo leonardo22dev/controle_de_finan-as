@@ -143,8 +143,18 @@ o passo mais difícil, logo no momento em que ela mais confia no app.
    perda que esta leva existe para evitar.
 
 4. **A transferência é a abordagem B.** Tocar em instalar com dados na mão baixa
-   o backup antes e explica por quê. O app instalado, se estiver vazio, troca a
-   tela vazia padrão por uma que oferece importar backup.
+   o backup antes e explica por quê. O app instalado, se estiver vazio, oferece
+   importar o backup.
+
+   *Corrigido em 27/12/2026, durante a Tarefa 3:* este texto dizia "troca a tela
+   vazia padrão por uma que oferece importar backup". Está errado, e o plano
+   (Review Focus 5) já dizia o certo: a oferta é **aditiva, nunca substituta**.
+   A tela vazia do app instalado tem dois visitantes, e trocar serve só a um.
+   Quem acabou de instalar sem nunca ter usado a aba não tem backup nenhum:
+   para essa pessoa a oferta é ruído, e substituir apaga o "Toque no + para
+   começar", que é a única instrução que ela pode cumprir. Quem instalou e
+   perdeu o acervo precisa da oferta. Somar serve aos dois; trocar quebra o
+   primeiro. A implementação seguiu o plano, não esta frase.
 5. **O `alert()` de iOS de hoje sai** e dá lugar à barra. Um `alert()` é
    descartado e esquecido, e o atual nem diz o que está em jogo.
 6. **Nada bloqueia o lançamento em momento nenhum.**
