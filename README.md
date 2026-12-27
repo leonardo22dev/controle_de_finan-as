@@ -89,7 +89,7 @@ node tests\test_pwa_fluxo.js   # fluxo real: toque e frase -> lançamento
 node tests\test_icones.js      # moldura dos ícones, traços colados, categoria sem ícone
 ```
 
-São **1872 checagens** no total — 382 em Python, 1490 em JS. Todas rodam offline,
+São **1901 checagens** no total — 382 em Python, 1519 em JS. Todas rodam offline,
 sem chave de API.
 
 `test_pwa_fluxo.js` carrega o `app.js` e o `index.html` **de verdade** num DOM
@@ -204,6 +204,20 @@ relatório de gasto — inclusive do orçamento.
 roda a cada mensagem e é idempotente: como cada recorrência anota até que mês
 (`AAAA-MM`) já foi lançada, rodar duas vezes no mesmo dia não acha nada
 pendente. É o que impede o aluguel de entrar em dobro.
+
+**5. Id em atributo HTML passa por `escaparAtributo`, sempre.** O id da conta e
+do lançamento vem do acervo, e o saneamento de `dados.js` não reescreve id que
+serve — um backup editado à mão traz `a"b`. Interpolado cru num atributo, a
+aspa fecha o atributo cedo, o `dataset` (ou o `value`) devolve só `a`, e a ação
+cai na linha errada: o gasto sai da conta do vizinho, o arquivar arquiva a conta
+de baixo, a fatura é paga por outra conta — tudo sem erro na tela. Note que
+`escapar()` **não** serve dentro de atributo: ele monta por `textContent` e a
+aspa atravessa inteira. A regra não depende de ninguém lembrar: a guarda
+`todo id em atributo passa por escaparAtributo`, em `test_pwa_shell.js`, varre
+o `app.js` e exige que toda interpolação em atributo passe por
+`escaparAtributo` ou esteja numa tabela de isenções em que cada linha diz por
+que aquele valor **não pode** conter aspas — e as constantes citadas nesses
+motivos são conferidas no próprio teste.
 
 ### Migração do banco existente
 
