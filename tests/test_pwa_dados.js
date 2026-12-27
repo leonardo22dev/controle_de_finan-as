@@ -1701,6 +1701,33 @@ function testarDuasAbas() {
   semReleitura('releitura que lança', () => { throw new Error('bloqueado'); });
   // JSON válido que não é acervo: migrar() devolveria o vazio.
   semReleitura('releitura sem lançamentos', () => '{}');
+  semReleitura('chave que sumiu', () => null);
+  semReleitura('chave vazia', () => '');
+
+  /* "Sumiu" é ter estado lá. A abertura já está coberta acima; aqui, as outras
+     duas maneiras de a aba saber disso: gravando ela mesma, ou relendo o que a
+     outra gravou. */
+  const chaveApagada = (rotulo, preparar) => {
+    const a = armazenamentoFalso();
+    const aba = criarDados(a);
+    preparar(aba, a);
+    a.removeItem(CHAVE);
+    aba.registrar(gasto(2000));
+    checar(rotulo + ' e depois sumiu: a memória é mantida e regravada',
+      igual(valores(gravado(a).lancamentos), [1000, 2000]),
+      JSON.stringify(valores(gravado(a).lancamentos)));
+  };
+  chaveApagada('chave gravada pela própria aba', (aba) => aba.registrar(gasto(1000)));
+  chaveApagada('chave relida da outra aba', (aba, a) => {
+    criarDados(a).registrar(gasto(1000));
+    aba.recarregar();
+  });
+
+  // Instalação nova não tem o que manter: segue no vazio, sem estourar.
+  const novata = criarDados(armazenamentoFalso()).recarregar();
+  checar('aparelho novo: chave ausente continua sendo acervo vazio',
+    !!novata && novata.lancamentos.length === 0 && novata.contas.length === 0,
+    JSON.stringify(novata));
 
   // 8. gravação recusada: a operação seguinte não relê
   const arm8 = armazenamentoFalso();

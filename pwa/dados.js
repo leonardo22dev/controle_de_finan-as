@@ -68,6 +68,13 @@
   /* --------------------------------------------------------- a fábrica --- */
 
   function criarDados(armazenamento) {
+    /* A chave já esteve gravada? Chave ausente numa instalação nova é acervo
+       vazio; ausente depois de ter estado lá é alguém que apagou por fora (o
+       WebKit depois de 7 dias, "limpar dados do site"), e aí a memória é a
+       última cópia. O app nunca remove a chave: "Apagar tudo" grava o vazio.
+       Declarada antes de `dados` porque carregar() a marca — abaixo, o acesso
+       estouraria dentro do try dele e o acervo abriria vazio. */
+    let chaveExistia = false;
     let dados = carregar();
     /* Chamado quando o armazenamento recusa a escrita (modo privado, cota
        cheia). A interface liga o aviso aqui; em teste fica em silêncio. */
@@ -231,6 +238,7 @@
       try {
         const bruto = armazenamento.getItem(CHAVE);
         if (!bruto) return vazio();
+        chaveExistia = true;
         return migrar(JSON.parse(bruto));
       } catch (e) {
         // Dado corrompido não pode impedir o app de abrir.
@@ -243,6 +251,7 @@
       try {
         armazenamento.setItem(CHAVE, JSON.stringify(dados));
         gravacaoPendente = false;
+        chaveExistia = true;
         return true;
       } catch (e) {
         gravacaoPendente = true;
@@ -260,7 +269,10 @@
     function relerOuManter() {
       try {
         const bruto = armazenamento.getItem(CHAVE);
-        if (bruto === null) return vazio();    // chave ausente: nada gravado
+        /* String vazia conta como ausente, igual no carregar(): não há acervo
+           nela. O que decide é se já houve um. */
+        if (!bruto) return chaveExistia ? dados : vazio();
+        chaveExistia = true;
         const lido = JSON.parse(bruto);
         // JSON válido que não é acervo também é ilegível: migrar() o zeraria.
         if (!ehAcervo(lido)) return dados;
