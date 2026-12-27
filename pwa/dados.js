@@ -54,33 +54,31 @@
     }
 
     /* Backup editado à mão ou truncado traz fixa torta. Nenhuma é apagada:
-       substituir() grava na hora e a perda não teria volta. Conserta-se o que
-       dá sem adivinhar; o resto fica guardado e é pulado na hora de lançar.
+       substituir() grava na hora e a perda não teria volta. Preenche-se o que
+       falta e tem padrão; número presente e inválido fica como veio (consertar
+       apagaria o original) e a fixa é pulada na hora de lançar.
        Só sai o que nem objeto é, porque não há o que guardar.
        inicioEm e ultimaCompetencia ficam como vieram: inventar qualquer um dos
        dois lançaria meses que talvez já estejam pagos. */
     function sanearRecorrencias(lista) {
       const texto = (v) => (typeof v === 'string' ? v.trim() : '');
-      const numero = (v) => (typeof v === 'string' && Number.isInteger(Number(v))
-        && Number(v) > 0 ? Number(v) : v);
+      // Só dígitos: Number('99.00') daria 99 centavos, todo mês, sem aviso.
+      const numero = (v) => (typeof v === 'string' && /^\d+$/.test(v)
+        ? Number(v) : v);
       return lista
         .filter((r) => r && typeof r === 'object' && !Array.isArray(r))
-        .map((r) => {
-          const dia = numero(r.diaDoMes);
-          return {
-            ...r,                     // primeiro: registro inteiro sai idêntico
-            tipo: 'gasto',            // fixa é sempre gasto
-            valorCentavos: numero(r.valorCentavos),
-            // Além do mês encaixa no último dia, como diaValido já faz.
-            diaDoMes: Number.isInteger(dia) && dia > 31 ? 31 : dia,
-            contaId: r.contaId ?? null,
-            fimEm: r.fimEm ?? null,
-            ativa: r.ativa ?? true,   // ausente não é pausada
-            ultimaCompetencia: r.ultimaCompetencia ?? null,
-            categoria: texto(r.categoria) || 'outros',
-            descricao: texto(r.descricao) || 'sem descrição',
-          };
-        });
+        .map((r) => ({
+          ...r,                       // primeiro: registro inteiro sai idêntico
+          tipo: 'gasto',              // fixa é sempre gasto
+          valorCentavos: numero(r.valorCentavos),
+          diaDoMes: numero(r.diaDoMes),
+          contaId: r.contaId ?? null,
+          fimEm: r.fimEm ?? null,
+          ativa: r.ativa ?? true,     // ausente não é pausada
+          ultimaCompetencia: r.ultimaCompetencia ?? null,
+          categoria: texto(r.categoria) || 'outros',
+          descricao: texto(r.descricao) || 'sem descrição',
+        }));
     }
 
     /* Migração v1/v2 -> v3: a v2 trouxe `contas` e os campos de

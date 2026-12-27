@@ -903,29 +903,44 @@ function testarMaterializar() {
   /* Nada e apagado: substituir() grava na hora, e o que sumisse aqui nao
      voltaria nem exportando depois. O que nao da para consertar fica guardado
      e e pulado na hora de lancar. */
+  /* Qual guarda cada caso exercita:
+     - booleano e '99.00': Number.isInteger(valor). registrar() converte com
+       Number() e lancaria 1 e 99 centavos.
+     - negativo, 'abc' e sem valor: NAO exercitam a guarda, porque registrar()
+       ja os recusa. Ficam pelo "guardada e nao lancada".
+     - dia zero, 40 e 12.5: dia < 1, dia > 31 e Number.isInteger(dia). Comecam
+       em outubro para haver vencimento depois do inicio; em dezembro o dia
+       zero seria pulado com ou sem guarda.
+     - sem dia: nao lanca de jeito nenhum (a data sai NaN e encerra o laco), so
+       prova que o registro fica guardado. */
+  const cedo = '2026-10-01';
   for (const [rotulo, estrago] of [
     ['valor negativo', { valorCentavos: -1 }],
     ['valor que nao e numero', { valorCentavos: 'abc' }],
+    ['valor com casas decimais', { valorCentavos: '99.00' }],
     ['valor booleano', { valorCentavos: true }],
     ['sem valor', { valorCentavos: undefined }],
-    ['dia zero', { diaDoMes: 0 }],
+    ['dia zero', { diaDoMes: 0, inicioEm: cedo }],
+    ['dia 40', { diaDoMes: 40, inicioEm: cedo }],
+    ['dia quebrado', { diaDoMes: 12.5, inicioEm: cedo }],
     ['sem dia', { diaDoMes: undefined }],
   ]) {
     const x = sanear([{ ...boa, id: 1, descricao: 'aluguel', ...estrago }, boa]);
     checar(`fixa com ${rotulo} fica guardada`,
       x.fixas.length === 2, x.erro || String(x.fixas.length));
     checar(`fixa com ${rotulo} nao e lancada`, x.saiu === 'internet', x.erro || x.saiu);
+    // Campo presente e invalido nao e "consertado": o original se perderia.
+    const guardada = x.fixas.find((r) => r.id === 1) || {};
+    checar(`fixa com ${rotulo} fica como veio`,
+      Object.keys(estrago).every((k) => guardada[k] === estrago[k]),
+      JSON.stringify(guardada));
   }
 
-  // O que da para consertar sem adivinhar e consertado.
+  // Texto so de digitos e o mesmo numero: converte sem adivinhar.
   const emTexto = sanear([{ ...boa, valorCentavos: '9900', diaDoMes: '12' }]);
   checar('valor e dia em texto viram numero e lancam',
     emTexto.saiu === 'internet' && emTexto.fixas[0].valorCentavos === 9900
       && emTexto.fixas[0].diaDoMes === 12, emTexto.erro || JSON.stringify(emTexto.fixas));
-  const alem = sanear([{ ...boa, diaDoMes: 40 }]);
-  checar('dia alem do mes encaixa em 31',
-    alem.fixas.length === 1 && alem.fixas[0].diaDoMes === 31,
-    alem.erro || JSON.stringify(alem.fixas));
 
   // Fixa e sempre gasto, venha o que vier no backup.
   const torta = sanear([{ ...boa, tipo: 'transferencia' }]);
