@@ -51,19 +51,47 @@
         recorrencias: [] };
     }
 
+    /* Backup editado à mão ou truncado traz fixa torta, e uma só bastava para
+       nenhuma sair. Sem valor ou sem dia não há o que lançar nem padrão que
+       sirva: descarta. O resto ganha o mesmo padrão da criação.
+       inicioEm e ultimaCompetencia ficam como vieram: inventar qualquer um dos
+       dois lançaria meses que talvez já estejam pagos. */
+    function sanearRecorrencias(lista) {
+      const texto = (v) => (typeof v === 'string' ? v.trim() : '');
+      return lista
+        .filter((r) => r && typeof r === 'object'
+          && Number.isInteger(r.valorCentavos) && r.valorCentavos > 0
+          && Number.isInteger(r.diaDoMes) && r.diaDoMes >= 1 && r.diaDoMes <= 31)
+        .map((r) => ({
+          ...r,                       // primeiro: registro inteiro sai idêntico
+          tipo: r.tipo || 'gasto',
+          contaId: r.contaId ?? null,
+          fimEm: r.fimEm ?? null,
+          ativa: r.ativa ?? true,     // ausente não é pausada
+          ultimaCompetencia: r.ultimaCompetencia ?? null,
+          categoria: texto(r.categoria) || 'outros',
+          descricao: texto(r.descricao) || 'sem descrição',
+        }));
+    }
+
     /* Migração v1/v2 -> v3: a v2 trouxe `contas` e os campos de
        conta/fatura/parcela; a v3, `recorrencias` e `recorrenciaId`. Sem isso,
        quem já usa o app perderia o histórico ao atualizar. */
     function migrar(d) {
       if (!d || !Array.isArray(d.lancamentos)) return vazio();
       if (d.versao === VERSAO && Array.isArray(d.contas)
-          && Array.isArray(d.orcamentos) && Array.isArray(d.recorrencias)) return d;
+          && Array.isArray(d.orcamentos) && Array.isArray(d.recorrencias)) {
+        // Backup atual também passa pelo saneamento: é o formato que se importa.
+        d.recorrencias = sanearRecorrencias(d.recorrencias);
+        return d;
+      }
 
       return {
         versao: VERSAO,
         contas: Array.isArray(d.contas) ? d.contas : [],
         orcamentos: Array.isArray(d.orcamentos) ? d.orcamentos : [],
-        recorrencias: Array.isArray(d.recorrencias) ? d.recorrencias : [],
+        recorrencias: Array.isArray(d.recorrencias)
+          ? sanearRecorrencias(d.recorrencias) : [],
         lancamentos: d.lancamentos.map((l) => ({
           contaId: null,
           contaDestinoId: null,

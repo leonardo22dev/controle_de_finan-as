@@ -147,7 +147,10 @@ function testarMigracaoV3() {
   // Acervo ja em v3 nao e reescrito.
   const v3 = {
     versao: 3, contas: [], orcamentos: [],
-    recorrencias: [{ id: 7, descricao: 'aluguel', valorCentavos: 90000 }],
+    recorrencias: [{ id: 7, tipo: 'gasto', valorCentavos: 90000,
+      categoria: 'moradia', descricao: 'aluguel', contaId: null, diaDoMes: 5,
+      inicioEm: '2026-11-05', fimEm: null, ativa: true,
+      ultimaCompetencia: '2026-11', criadoEm: '2026-11-01T12:00:00.000Z' }],
     lancamentos: [{ ...v2.lancamentos[0], recorrenciaId: 7 }],
   };
   const D3 = criarDados(armazenamentoFalso({ [CHAVE]: JSON.stringify(v3) }));
@@ -852,12 +855,76 @@ function testarMaterializar() {
   checar('e sem fatura', !!orfao && orfao.faturaEm === null,
     semDono.erro || semDono.saiu);
 
-  // Qualquer outro estouro fica contido na fixa que o causou.
-  const quebrada = importar({ valorCentavos: -1 });
-  checar('fixa que estoura nao trava as outras', quebrada.saiu === 'internet',
+  /* Isolamento do laço: registro que a migração deixa passar e só estoura ao
+     lançar. A competência numérica não é zerada de propósito (zerar relançaria
+     meses já pagos). */
+  const quebrada = importar({ ultimaCompetencia: 202610 });
+  checar('fixa que estoura no laco nao trava as outras', quebrada.saiu === 'internet',
     quebrada.erro || quebrada.saiu);
-  checar('e a que estourou nao ganha competencia',
-    quebrada.m.recorrencias()[0].ultimaCompetencia === null);
+  checar('e o registro que estourou fica como estava',
+    quebrada.m.recorrencias()[0].ultimaCompetencia === 202610);
+
+  /* Saneamento na migracao: o que chega torto do backup e resolvido na porta,
+     antes de qualquer consulta. */
+  function sanear(lista) {
+    const m = criarDados(armazenamentoFalso());
+    let erro = '';
+    let datas = '';
+    let fixas = [];
+    try {
+      m.substituir(JSON.parse(JSON.stringify({ versao: 3, lancamentos: [],
+        contas: [], orcamentos: [], recorrencias: lista })));
+      m.materializarRecorrencias('2026-12-20');
+      fixas = m.recorrencias(true);
+      datas = m.estado().lancamentos.map((x) => x.descricao).join();
+    } catch (e) { erro = e.message; }
+    return { erro, fixas, saiu: datas };
+  }
+
+  const lixo = sanear([null, 7, 'fixa', [], boa]);
+  checar('entrada que nao e objeto e descartada',
+    lixo.fixas.length === 1 && lixo.saiu === 'internet', lixo.erro || lixo.saiu);
+
+  const semNome = { ...boa, descricao: undefined, categoria: undefined };
+  const gemeas = sanear([{ ...semNome, id: 1 }, { ...semNome, id: 2 }]);
+  checar('duas fixas sem descricao no mesmo dia saem as duas',
+    gemeas.saiu === 'sem descrição,sem descrição', gemeas.erro || gemeas.saiu);
+  checar('categoria ausente vira outros',
+    gemeas.fixas.length === 2 && gemeas.fixas.every((r) => r.categoria === 'outros'),
+    gemeas.erro);
+
+  const numerica = sanear([{ ...boa, id: 1, descricao: 42 }, boa]);
+  checar('descricao que nao e texto nao derruba a ordenacao',
+    numerica.saiu === 'internet,sem descrição', numerica.erro || numerica.saiu);
+
+  for (const [rotulo, estrago] of [
+    ['valor negativo', { valorCentavos: -1 }],
+    ['valor em texto', { valorCentavos: '9900' }],
+    ['sem valor', { valorCentavos: undefined }],
+    ['dia fora do mes', { diaDoMes: 40 }],
+    ['sem dia', { diaDoMes: undefined }],
+  ]) {
+    const x = sanear([{ ...boa, id: 1, descricao: 'aluguel', ...estrago }, boa]);
+    checar(`fixa com ${rotulo} e descartada na migracao`,
+      x.fixas.length === 1 && x.saiu === 'internet', x.erro || x.saiu);
+  }
+
+  const semAtiva = sanear([{ ...boa, ativa: undefined }]);
+  checar('fixa sem o campo ativa continua valendo',
+    semAtiva.saiu === 'internet', semAtiva.erro || semAtiva.saiu);
+  const parada = sanear([{ ...boa, ativa: false }]);
+  checar('fixa pausada no backup continua pausada',
+    parada.fixas.length === 1 && parada.saiu === '', parada.erro || parada.saiu);
+
+  // A mesma porta vale para o que ja esta no aparelho.
+  const doAparelho = criarDados(armazenamentoFalso({ [CHAVE]: JSON.stringify({
+    versao: 3, lancamentos: [], contas: [], orcamentos: [],
+    recorrencias: [null, boa] }) }));
+  let erroCarga = '';
+  try { doAparelho.materializarRecorrencias('2026-12-20'); }
+  catch (e) { erroCarga = e.message; }
+  checar('dado ja gravado tambem e saneado ao abrir',
+    doAparelho.estado().lancamentos.length === 1, erroCarga);
 }
 
 // ---------------------------------------------------------------------------
