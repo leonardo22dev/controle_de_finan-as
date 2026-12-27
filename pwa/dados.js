@@ -608,7 +608,21 @@
       const marcaInicial = r.ultimaCompetencia;
       /* Conta que não existe (backup) vira "sem conta": pular mataria a conta
          fixa todo mês, e perder só a atribuição é o mal menor. */
-      const contaId = obterConta(r.contaId) ? r.contaId : null;
+      const conta = obterConta(r.contaId);
+      const contaId = conta ? r.contaId : null;
+
+      /* A fatura daquele mês pode já estar quitada — quem paga no dia 15 uma
+         fatura que fechou no dia 10 fica nessa situação o mês inteiro. Lançar
+         dentro dela deixaria o valor devido numa fatura marcada como paga, sem
+         botão de Pagar em lugar nenhum, e faturaPaga() não olha o total.
+         `editar()` recusa esse mesmo movimento; aqui ele aconteceria sozinho na
+         abertura do app, então a saída é a MESMA degradação nomeada do contaId
+         pendurado: sai sem conta. A conta continua visível, o mês continua
+         certo e nenhuma fatura é inflada — perde-se só a atribuição ao cartão
+         naquele mês. Mexer em faturaPaga() seria redesenhar a quitação. */
+      const emFaturaPaga = (vence) => conta && conta.tipo === 'cartao'
+        && faturaPaga(conta.id, paraIso(R.vencimentoDaFatura(
+          paraData(vence), conta.diaFechamento, conta.diaVencimento)));
 
       while (ano < ateAno || (ano === ateAno && mes <= ateMes)) {
         const vence = paraIso(new Date(ano, mes - 1, R.diaValido(ano, mes, r.diaDoMes)));
@@ -633,7 +647,7 @@
               categoria: r.categoria,
               descricao: r.descricao,
               data: vence,
-              contaId,
+              contaId: emFaturaPaga(vence) ? null : contaId,
               recorrenciaId: r.id,
             }));
           } catch (e) {

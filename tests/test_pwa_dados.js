@@ -1227,6 +1227,57 @@ function testarMaterializar() {
     igual(naFatura, ['2026-11-17', '2026-12-17', '2027-01-17']),
     JSON.stringify(naFatura));
 
+  /* Fixa num cartao cuja fatura daquele mes JA FOI PAGA. Lancar dentro dela
+     deixaria dinheiro devido numa fatura marcada como paga, sem botao de Pagar
+     em lugar nenhum — e `editar()` recusa o movimento identico, com todas as
+     letras. Mesma degradacao nomeada do contaId pendurado: sai sem conta. */
+  const quitada = cenario();
+  quitada.D.registrar({ tipo: 'gasto', valorCentavos: 25000, categoria: 'compras',
+    descricao: 'tenis', data: '2026-12-01', contaId: quitada.cartao });
+  quitada.D.pagarFatura(quitada.cartao, quitada.cc, '2026-12-17', '2026-12-15');
+  checar('a fatura de dezembro comeca paga e sem nada em aberto',
+    quitada.D.faturaPaga(quitada.cartao, '2026-12-17')
+    && quitada.D.faturasEmAberto(quitada.cartao).length === 0,
+    JSON.stringify(quitada.D.faturasEmAberto(quitada.cartao)));
+
+  const idFixa = quitada.D.criarRecorrencia({ valorCentavos: 2500,
+    categoria: 'assinaturas', descricao: 'netflix', diaDoMes: 5,
+    inicioEm: '2026-12-01', contaId: quitada.cartao });
+  const criadosNaPaga = quitada.D.materializarRecorrencias('2026-12-20');
+  const netflix = quitada.D.obterLancamento(criadosNaPaga[0]);
+  checar('a fixa do mes da fatura paga e lancada mesmo assim',
+    criadosNaPaga.length === 1 && netflix.data === '2026-12-05',
+    JSON.stringify(criadosNaPaga));
+  checar('mas sai sem conta, nao dentro da fatura paga',
+    netflix.contaId === null && netflix.faturaEm === null,
+    `${netflix.contaId} / ${netflix.faturaEm}`);
+  checar('a fatura paga nao e inflada',
+    quitada.D.totalFatura(quitada.cartao, '2026-12-17') === 25000,
+    String(quitada.D.totalFatura(quitada.cartao, '2026-12-17')));
+  checar('e continua paga, sem fatura nova em aberto',
+    quitada.D.faturaPaga(quitada.cartao, '2026-12-17')
+    && quitada.D.faturasEmAberto(quitada.cartao).length === 0,
+    JSON.stringify(quitada.D.faturasEmAberto(quitada.cartao)));
+  // O gasto nao some: o mes continua sabendo que ele existiu.
+  checar('o gasto continua contando no mes',
+    quitada.D.total('gasto', '2026-12-01', '2026-12-31') === 27500,
+    String(quitada.D.total('gasto', '2026-12-01', '2026-12-31')));
+  checar('a competencia anda igual',
+    quitada.D.obterRecorrencia(idFixa).ultimaCompetencia === '2026-12',
+    String(quitada.D.obterRecorrencia(idFixa).ultimaCompetencia));
+
+  // E o mes seguinte, cuja fatura nao foi paga, sai UMA vez e no cartao.
+  const criadosDepois = quitada.D.materializarRecorrencias('2027-01-20');
+  const janeiro = quitada.D.obterLancamento(criadosDepois[0]);
+  checar('o mes seguinte sai uma vez so', criadosDepois.length === 1,
+    String(criadosDepois.length));
+  checar('e vai para o cartao, na fatura dele',
+    String(janeiro.contaId) === String(quitada.cartao)
+    && janeiro.faturaEm === '2027-01-17',
+    `${janeiro.contaId} / ${janeiro.faturaEm}`);
+  checar('rodar de novo depois disso nao cria nada',
+    quitada.D.materializarRecorrencias('2027-01-20').length === 0);
+
   // `ate` vem do nosso codigo: forma errada e erro de programacao, e grita.
   for (const ate of [undefined, '2026-12', '20/12/2026', new Date()]) {
     let recusou = false;
