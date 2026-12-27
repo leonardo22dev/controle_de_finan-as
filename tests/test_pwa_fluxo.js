@@ -35,9 +35,11 @@ function relogio(hoje) {
 }
 
 /* `armazenamento` repetido entre duas cargas é o mesmo aparelho reabrindo o
-   app. `confirmar` recebe o texto do confirm() e devolve a resposta. */
+   app. `confirmar` recebe o texto do confirm() e devolve a resposta.
+   `storage` é o navigator.storage de mentira; omitido, a API não existe —
+   como num Safari antigo. */
 function carregarApp({ hoje, confirmar = () => true,
-  armazenamento = armazenamentoFalso() } = {}) {
+  armazenamento = armazenamentoFalso(), storage } = {}) {
   const fonte = ['regras.js', 'dados.js', 'parser.js', 'icones.js']
     .map((a) => fs.readFileSync(path.join(PWA, a), 'utf8'))
     .join('\n;\n')
@@ -49,7 +51,7 @@ function carregarApp({ hoje, confirmar = () => true,
     + '\n;return { processar, registrar, verSaldo, verFaturas, verOrcamento, D,'
     + ' abrirFolha, fecharFolha, moverMes, ehMesCorrente, renderizar, iso, isoHoje,'
     + ' centavosComDigito, centavosSemDigito, contaLembrada, lembrarConta,'
-    + ' lancarRapido, diaCompleto,'
+    + ' lancarRapido, diaCompleto, pedirPersistencia, saudeDoArmazenamento,'
     + ' Icones };';
 
   const dom = criarDomFalso();
@@ -85,6 +87,8 @@ function carregarApp({ hoje, confirmar = () => true,
     matchMedia: () => ({ matches: false }),
     navigator: { userAgent: 'node', standalone: false },
   };
+  // Antes da carga: é na carga que o app pede a persistência.
+  if (storage) janela.navigator.storage = storage;
 
   // eslint-disable-next-line no-new-func
   const api = new Function('window', 'document', 'navigator', 'alert', 'confirm',
@@ -1159,7 +1163,7 @@ function testarCromoConfianca() {
   const a = carregarApp();
 
   const icos = a.dom.document.querySelectorAll('.ico');
-  checar('ha um lugar de icone por botao do cromo', icos.length === 14, String(icos.length));
+  checar('ha um lugar de icone por botao do cromo', icos.length === 15, String(icos.length));
   const vazios = icos.filter((el) => !el.innerHTML.startsWith('<svg'))
     .map((el) => el.dataset.icone);
   checar('o app desenha todos eles', icos.length > 0 && vazios.length === 0,
@@ -2258,7 +2262,161 @@ function testarContasTortasNaTransferencia() {
 
 // ---------------------------------------------------------------------------
 
-function main() {
+/* navigator.storage de mentira. Cada campo vira um método; campo omitido é
+   método ausente. Um Error no lugar do valor faz a promessa rejeitar. */
+function storageFalso(respostas) {
+  const api = { chamadas: [] };
+  for (const [metodo, valor] of Object.entries(respostas)) {
+    api[metodo] = () => {
+      api.chamadas.push(metodo);
+      return valor instanceof Error ? Promise.reject(valor) : Promise.resolve(valor);
+    };
+  }
+  return api;
+}
+
+/* setImmediate é o do node, não o setTimeout mudo que o app recebe: deixa as
+   promessas soltas do app terminarem antes da checagem. */
+const assentar = () => new Promise((r) => setImmediate(r));
+
+/* Rejeição vira valor, para aparecer como FALHA com nome e não como pilha. */
+const colher = (promessa) => promessa.catch((e) => 'estourou: ' + e.message);
+
+/* Abre a folha pelo mesmo toque do dedo e devolve o que a pessoa lê nela. */
+async function folhaDeArmazenamento(a) {
+  a.dom.clicar('menu-btn');
+  a.dom.clicar('armazenamento');
+  await assentar();
+  return limpo(a.dom.porId('saude-armazenamento').innerHTML);
+}
+
+async function testarPersistencia() {
+  grupo('pedir persistencia ao navegador');
+
+  let semApi = null;
+  let detalhe = '';
+  try { semApi = carregarApp(); } catch (e) { detalhe = e.message; }
+  checar('sem Storage API o app carrega mesmo assim', semApi !== null, detalhe);
+  let r = await colher(semApi.pedirPersistencia());
+  checar('sem Storage API persist devolve false', r === false, String(r));
+
+  const concede = storageFalso({ persist: true });
+  const a = carregarApp({ storage: concede });
+  checar('a carga pede persistencia uma vez',
+    concede.chamadas.join() === 'persist', concede.chamadas.join());
+  r = await colher(a.pedirPersistencia());
+  checar('persist concedido devolve true', r === true, String(r));
+
+  r = await colher(carregarApp({ storage: storageFalso({ persist: false }) })
+    .pedirPersistencia());
+  checar('persist recusado devolve false', r === false, String(r));
+
+  r = await colher(carregarApp({
+    storage: storageFalso({ persist: new Error('negado') }),
+  }).pedirPersistencia());
+  checar('persist que rejeita devolve false em vez de estourar', r === false, String(r));
+
+  // Promessa que nunca resolve: se a carga esperasse por ela, os ouvintes
+  // registrados depois não existiriam e o menu não abriria.
+  const lento = carregarApp({ storage: { persist: () => new Promise(() => {}) } });
+  lento.dom.clicar('menu-btn');
+  checar('persist pendente nao segura a carga', lento.dom.porId('menu').hidden === false);
+}
+
+async function testarSaudeDoArmazenamento() {
+  grupo('saude do armazenamento');
+  const GB = 1024 * 1024 * 1024;
+  const ler = async (storage) => {
+    const s = await colher(carregarApp({ storage }).saudeDoArmazenamento());
+    return { s, visto: JSON.stringify(s) };
+  };
+
+  let { s, visto } = await ler(undefined);
+  checar('sem Storage API a saude diz nao persistido e nao sabe o espaco',
+    s.persistido === false && s.usado === null && s.cota === null, visto);
+
+  ({ s, visto } = await ler(storageFalso({
+    persisted: true, estimate: { usage: 2048, quota: GB },
+  })));
+  checar('com a API a saude repassa persistido, usado e cota',
+    s.persistido === true && s.usado === 2048 && s.cota === GB, visto);
+
+  ({ s, visto } = await ler(storageFalso({ persisted: false, estimate: {} })));
+  checar('estimate sem os campos vira null, nao zero nem undefined',
+    s.usado === null && s.cota === null, visto);
+
+  ({ s, visto } = await ler(storageFalso({
+    persisted: new Error('x'), estimate: { usage: 2048, quota: GB },
+  })));
+  checar('persisted que rejeita nao leva o espaco junto',
+    s.persistido === false && s.usado === 2048 && s.cota === GB, visto);
+
+  ({ s, visto } = await ler(storageFalso({
+    persisted: true, estimate: new Error('x'),
+  })));
+  checar('estimate que rejeita nao leva a garantia junto',
+    s.persistido === true && s.usado === null && s.cota === null, visto);
+
+  grupo('folha de armazenamento');
+  const abrir = (respostas) => folhaDeArmazenamento(carregarApp(
+    respostas ? { storage: storageFalso(respostas) } : {}));
+
+  const a = carregarApp({ storage: storageFalso({
+    persisted: true, estimate: { usage: 2048, quota: GB },
+  }) });
+  let texto = await folhaDeArmazenamento(a);
+  checar('o item do menu abre a folha e fecha o menu',
+    a.dom.porId('folha-form').hidden === false && a.dom.porId('menu').hidden === true);
+  checar('persistido a folha diz que esta garantido', /^Garantido/.test(texto), texto);
+  checar('com cota conhecida a folha mostra o espaco',
+    texto.includes('2 KB de 1,0 GB (menos de 1%)'), texto);
+
+  texto = await abrir({ persisted: false, estimate: { usage: GB / 4, quota: GB } });
+  checar('nao persistido a folha diz que o navegador pode apagar',
+    /^Não garantido.*pode apagar/.test(texto), texto);
+  checar('a porcentagem e a do espaco usado',
+    texto.includes('256,0 MB de 1,0 GB (25%)'), texto);
+
+  texto = await abrir(null);
+  checar('sem Storage API a folha abre e diz nao garantido',
+    /^Não garantido/.test(texto) && !texto.includes('Espaço'), texto);
+
+  // usage 0 junto: 0/0 é o que dá NaN; com usage > 0 daria Infinity.
+  texto = await abrir({ persisted: false, estimate: { usage: 0, quota: 0 } });
+  checar('cota zero nao vira NaN na tela',
+    /garantido/.test(texto) && !/NaN/.test(texto), texto);
+
+  texto = await abrir({ persisted: false, estimate: { usage: 2048, quota: 0 } });
+  checar('cota zero omite a linha de espaco',
+    /garantido/.test(texto) && !/Espaço|%|Infinity/.test(texto), texto);
+
+  texto = await abrir({ persisted: false, estimate: { usage: 2048 } });
+  checar('cota desconhecida omite a linha de espaco',
+    /garantido/.test(texto) && !texto.includes('Espaço'), texto);
+
+  texto = await abrir({ persisted: false, estimate: { quota: GB } });
+  checar('uso desconhecido omite a linha de espaco',
+    /garantido/.test(texto) && !texto.includes('Espaço'), texto);
+
+  // O navegador demora e a pessoa já foi para outra folha.
+  let soltar;
+  const b = carregarApp({ storage: {
+    persisted: () => new Promise((r) => { soltar = r; }),
+  } });
+  b.dom.clicar('menu-btn');
+  b.dom.clicar('armazenamento');
+  b.dom.clicar('menu-btn');
+  b.dom.clicar('orcamentos');
+  soltar(true);
+  await assentar();
+  checar('resposta atrasada nao toma a folha aberta depois',
+    b.dom.porId('folha-form-titulo').textContent === 'Orçamentos do mês',
+    b.dom.porId('folha-form-titulo').textContent);
+}
+
+async function main() {
+  // Se uma promessa nunca resolver, o node sai calado; o código já vai 1.
+  process.exitCode = 1;
   console.log('='.repeat(60));
   console.log('  finance-bot · fluxo do PWA (app.js real)');
   console.log('='.repeat(60));
@@ -2308,6 +2466,8 @@ function main() {
   testarContaSemIdNaEdicao();
   testarTransferencia();
   testarContasTortasNaTransferencia();
+  await testarPersistencia();
+  await testarSaudeDoArmazenamento();
 
   console.log('\n' + '='.repeat(60));
   if (falhas.length) {
@@ -2315,6 +2475,7 @@ function main() {
     process.exit(1);
   }
   console.log(`  Tudo passou. (${passou} checagens)`);
+  process.exitCode = 0;
 }
 
 main();

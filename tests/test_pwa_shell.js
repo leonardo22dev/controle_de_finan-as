@@ -838,7 +838,7 @@ function testarCromo() {
       { atrib, miolo }]));
   const soIcone = ['mes-ant', 'mes-prox', 'instalar', 'menu-btn', 'fab'];
   for (const id of [...soIcone, 'nova-conta', 'orcamentos', 'contas-fixas',
-    'exportar', 'importar',
+    'exportar', 'importar', 'armazenamento',
     'apagar-tudo', 'nav-inicio', 'nav-transacoes']) {
     const b = botoes.get(id) || { atrib: '', miolo: '' };
     const nome = (b.miolo.match(/data-icone="([^"]+)"/) || [])[1];

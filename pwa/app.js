@@ -1049,6 +1049,67 @@ function apagarTudo() {
   renderizar();
 }
 
+/* ------------------------------------------------- saúde do armazenamento */
+
+/* O navegador pode apagar o localStorage sozinho; persist() pede que não.
+   A API pode não existir (Safari antigo) ou rejeitar em vez de responder
+   false. Nos dois casos a resposta honesta é "não garantido", nunca um erro. */
+async function pedirPersistencia() {
+  try {
+    return (await navigator.storage.persist()) === true;
+  } catch (e) {
+    return false;
+  }
+}
+
+/* `usado` e `cota` ficam null quando o navegador não informa: "não sei" e
+   "zero bytes" são coisas diferentes na tela. Um try para cada pergunta, para
+   a falha de uma não apagar a resposta da outra. */
+async function saudeDoArmazenamento() {
+  const saude = { persistido: false, usado: null, cota: null };
+  try {
+    saude.persistido = (await navigator.storage.persisted()) === true;
+  } catch (e) { /* fica "não garantido" */ }
+  try {
+    const { usage, quota } = await navigator.storage.estimate();
+    if (Number.isFinite(usage)) saude.usado = usage;
+    if (Number.isFinite(quota)) saude.cota = quota;
+  } catch (e) { /* fica "não sei" */ }
+  return saude;
+}
+
+function tamanhoLegivel(bytes) {
+  const MB = 1024 * 1024;
+  if (bytes < MB) return `${Math.ceil(bytes / 1024)} KB`;
+  const [valor, unidade] = bytes < 1024 * MB ? [bytes / MB, 'MB'] : [bytes / (1024 * MB), 'GB'];
+  return `${valor.toFixed(1).replace('.', ',')} ${unidade}`;
+}
+
+function textoDaSaude({ persistido, usado, cota }) {
+  let html = persistido
+    ? `<p class="form-dica"><strong>Garantido.</strong> O navegador aceitou não
+        apagar seus dados sozinho. Limpar os dados do site ainda apaga tudo.</p>`
+    : `<p class="form-dica"><strong>Não garantido.</strong> O navegador pode apagar
+        seus lançamentos sozinho. Guarde uma cópia: menu, Exportar dados.</p>`;
+  // Sem cota (ou cota zero) não há porcentagem que faça sentido: some a linha.
+  if (usado !== null && cota) {
+    const pct = (usado / cota) * 100;
+    html += `<p class="form-dica">Espaço usado: ${tamanhoLegivel(usado)} de
+      ${tamanhoLegivel(cota)} (${pct < 1 ? 'menos de 1%' : `${Math.round(pct)}%`})</p>`;
+  }
+  return html;
+}
+
+/* A folha abre já, e a resposta entra depois no elemento desta abertura. Chamar
+   abrirForm depois do await tomaria o lugar da folha que a pessoa abriu no
+   meio tempo; escrever num elemento já descartado não aparece em lugar nenhum. */
+async function abrirSaudeDoArmazenamento() {
+  abrirForm('Armazenamento',
+    '<div id="saude-armazenamento"><p class="form-dica">Verificando…</p></div>');
+  const alvo = $('#saude-armazenamento');
+  alvo.innerHTML = textoDaSaude(await saudeDoArmazenamento());
+}
+
 /* ------------------------------------------------------------ formulários */
 
 function abrirForm(titulo, corpoHtml) {
@@ -1822,6 +1883,10 @@ document.addEventListener('DOMContentLoaded', () => {
     e.target.value = '';
   });
   $('#apagar-tudo').addEventListener('click', () => { apagarTudo(); $('#menu').hidden = true; });
+  $('#armazenamento').addEventListener('click', () => {
+    $('#menu').hidden = true;
+    abrirSaudeDoArmazenamento();
+  });
 
   $('#instalar').addEventListener('click', async () => {
     if (!promptInstalar) return;
@@ -1836,6 +1901,10 @@ document.addEventListener('DOMContentLoaded', () => {
     setTimeout(() => alert('Para instalar no iPhone: toque em Compartilhar '
       + '(quadrado com seta) e escolha "Adicionar à Tela de Início".'), 800);
   }
+
+  /* Sem await: a resposta só interessa à folha de saúde, que pergunta de novo
+     ao abrir. Esperar aqui atrasaria a carga. */
+  pedirPersistencia();
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW:', e));
