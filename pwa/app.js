@@ -418,6 +418,12 @@ function renderizar() {
   } catch (e) {
     console.error('não consegui lançar as contas fixas agora', e);
   }
+  desenhar();
+}
+
+/* O redesenho sem a escrita, para quem não pode gravar (o ouvinte de
+   `storage`). */
+function desenhar() {
   $('#mes-nome').textContent =
     `${MESES[mesVisivel.mes]} ${mesVisivel.ano !== agora.getFullYear() ? mesVisivel.ano : ''}`.trim();
   $('#mes-prox').disabled = ehMesCorrente();
@@ -1375,6 +1381,7 @@ function formOrcamento() {
       <label class="campo">
         <span>${escapar(Parser.ROTULOS[cat] || cat)}</span>
         <input class="orc-input" data-cat="${cat}" type="text"
+               data-inicial="${escaparAtributo(valor)}"
                inputmode="decimal" placeholder="—" value="${valor}">
       </label>`;
   }
@@ -1383,6 +1390,10 @@ function formOrcamento() {
 
 function salvarOrcamentos() {
   for (const campo of document.querySelectorAll('.orc-input')) {
+    /* Só o que a pessoa mexeu. O formulário mostra o acervo de quando abriu:
+       um campo em branco intocado apagaria o limite que outra aba definiu
+       depois, e um preenchido desfaria a mudança dela. */
+    if (campo.value === campo.dataset.inicial) continue;
     const cat = campo.dataset.cat;
     const centavos = lerCentavos(campo.value);
     if (centavos && centavos > 0) D.definirOrcamento(cat, centavos);
@@ -1862,6 +1873,16 @@ function trocarTela(qual) {
 }
 
 /* ------------------------------------------------------------------ início */
+
+/* Outra aba gravou (`key` nulo é o armazenamento limpo): a parada relê e
+   redesenha. Nunca grava: um ouvinte que grava fica ecoando entre as abas.
+   A folha de formulário aberta fica como está, para não jogar fora o que a
+   pessoa está digitando. */
+window.addEventListener('storage', (e) => {
+  if (e.key !== null && e.key !== D.CHAVE) return;
+  D.recarregar();
+  desenhar();   // não renderizar(): a materialização das fixas grava
+});
 
 let promptInstalar = null;
 

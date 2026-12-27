@@ -907,8 +907,11 @@ function testarCromo() {
      o endereço do arquivo no mesmo tique do clique — e aí o backup da
      instalação não salva nada, calado. O v17 é a frase da tela vazia que
      prometia que os dados ainda estariam na aba antiga. */
-  checar('cache na versão v17 ou acima',
-    /gastos-v(1[7-9]|[2-9]\d|\d{3,})'/.test(sw), sw.match(/gastos-v\d+/));
+  /* v18: o ouvinte de `storage` e o formulário de orçamentos que só salva o
+     que foi mexido. Com o app.js velho em cache, a aba parada continuaria
+     apagando o limite definido na outra. */
+  checar('cache na versão v18 ou acima',
+    /gastos-v(1[8-9]|[2-9]\d|\d{3,})'/.test(sw), sw.match(/gastos-v\d+/));
 
   /* O piso de toque do botão de transferir é checado no laço tabelado de
      testarAchadosDaRevisao, junto com os outros alvos novos. Aqui fica só o que

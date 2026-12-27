@@ -275,6 +275,9 @@
        presa na memória (cota cheia, modo privado) não relê: jogaria fora o que
        a pessoa acabou de lançar. */
     function recarregar() {
+      // Público: chamado no meio de uma transação, trocaria o `dados` debaixo
+      // de quem está gravando.
+      if (profundidade > 0) return dados;
       if (!gravacaoPendente) dados = relerOuManter();
       return dados;
     }
@@ -1030,6 +1033,8 @@
       orcamentos, definirOrcamento, removerOrcamento, situacaoOrcamento,
       // estado
       estado, recarregar, substituir, limpar,
+      // a interface filtra o evento `storage` por ela
+      CHAVE,
       // interface liga o aviso de "não consegui salvar" aqui
       ouvintes,
       TIPOS_CONTA,

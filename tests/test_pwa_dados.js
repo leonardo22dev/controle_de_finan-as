@@ -1814,28 +1814,53 @@ function testarDuasAbas() {
 
   /* Quem só apaga, arquiva ou pausa também escreve o acervo inteiro. Cada um,
      chamado na aba velha, tem de preservar o que a outra gravou. */
-  const preservaOutra = (nome, preparar, operar) => {
+  const preservaOutra = (nome, preparar, operar, surtiu) => {
     const d = duas(preparar);
     d.outra.registrar(gasto(4321));
     operar(d.velha, d.feito);
-    const v = valores(gravado(d.a).lancamentos);
+    const g = gravado(d.a);
+    const v = valores(g.lancamentos);
     checar(nome + ' na aba velha não apaga o da outra', v.includes(4321),
       JSON.stringify(v));
+    // Procurar o alvo antes da releitura mexeria num objeto descartado.
+    checar(nome + ' na aba velha surte efeito', surtiu(g, d.feito),
+      JSON.stringify(g));
   };
+  const porId = (lista, id) => lista.find((x) => x.id === id);
   preservaOutra('arquivarConta', (D) => D.criarConta(conta('Nubank')),
-    (D, id) => D.arquivarConta(id));
+    (D, id) => D.arquivarConta(id),
+    (g, id) => porId(g.contas, id).arquivada === true);
   preservaOutra('apagarId', (D) => D.registrar(gasto(1000))[0],
-    (D, id) => D.apagarId(id));
+    (D, id) => D.apagarId(id),
+    (g, id) => !porId(g.lancamentos, id));
   preservaOutra('apagarGrupo', (D) => {
     D.registrar({ ...gasto(1000), parcelas: 2 });
     return D.estado().lancamentos[0].parcelaGrupo;
-  }, (D, g) => D.apagarGrupo(g));
+  }, (D, g) => D.apagarGrupo(g),
+  (g, grupoId) => g.lancamentos.every((l) => l.parcelaGrupo !== grupoId));
   preservaOutra('pausarRecorrencia', (D) => D.criarRecorrencia(fixa('aluguel')),
-    (D, id) => D.pausarRecorrencia(id));
+    (D, id) => D.pausarRecorrencia(id),
+    (g, id) => porId(g.recorrencias, id).ativa === false);
   preservaOutra('removerRecorrencia', (D) => D.criarRecorrencia(fixa('aluguel')),
-    (D, id) => D.removerRecorrencia(id));
+    (D, id) => D.removerRecorrencia(id),
+    (g, id) => !porId(g.recorrencias, id));
   preservaOutra('removerOrcamento', (D) => D.definirOrcamento('mercado', 1000),
-    (D) => D.removerOrcamento('mercado'));
+    (D) => D.removerOrcamento('mercado'),
+    (g) => g.orcamentos.every((o) => o.categoria !== 'mercado'));
+
+  /* recarregar() é público (o ouvinte de `storage` o chama): no meio de uma
+     transação ele não pode trocar o acervo debaixo de quem está gravando. O
+     valueOf é o jeito de entrar com código no meio de uma. */
+  const d8 = duas();
+  let trocou = null;
+  d8.velha.definirOrcamento('mercado', { valueOf: () => {
+    const antes = d8.velha.estado();
+    d8.outra.registrar(gasto(4321));
+    trocou = d8.velha.recarregar() !== antes;
+    return 1000;
+  } });
+  checar('recarregar no meio de uma transação não troca o acervo',
+    trocou === false, String(trocou));
 
   // apagarUltimo tira o último que EXISTE, não o último que a aba viu.
   const d7 = duas((D) => D.registrar(gasto(1000)));

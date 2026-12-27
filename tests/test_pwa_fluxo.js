@@ -2866,6 +2866,88 @@ async function testarOAcervoAtravessa() {
     !/Já usava pelo navegador/i.test(tela()), tela().slice(0, 140));
 }
 
+/* Duas abas são duas cargas sobre o mesmo armazenamento. O navegador só manda
+   `storage` para a aba que NÃO gravou, então é na parada que se dispara. */
+function testarAbaParada() {
+  grupo('a aba parada se atualiza sozinha');
+  const CHAVE = 'financebot.dados.v1';
+  const duas = () => {
+    const armazenamento = armazenamentoFalso();
+    return { armazenamento,
+      parada: carregarApp({ armazenamento }), outra: carregarApp({ armazenamento }) };
+  };
+  const lancar = (a) => a.D.registrar({ tipo: 'gasto', valorCentavos: 4321,
+    categoria: 'mercado', descricao: 'da outra aba', data: a.isoHoje(), contaId: null });
+  const tela = (a) => limpo(a.dom.porId('recentes-conteudo').innerHTML);
+  const avisar = (chave) => {
+    const d = duas();
+    lancar(d.outra);
+    d.parada.disparar('storage', { key: chave });
+    return tela(d.parada);
+  };
+
+  let t = avisar(CHAVE);
+  checar('a aba parada redesenha quando a outra grava', /43,21/.test(t), t.slice(0, 140));
+  t = avisar('outra.coisa');
+  checar('evento de outra chave é ignorado', !/43,21/.test(t), t.slice(0, 140));
+  t = avisar(null);
+  checar('evento com key nulo redesenha', /43,21/.test(t), t.slice(0, 140));
+
+  const gravacoesNoEvento = (preparar) => {
+    const d = duas();
+    preparar(d);
+    let vezes = 0;
+    const gravar = d.armazenamento.setItem;
+    d.armazenamento.setItem = (k, v) => { vezes++; gravar(k, v); };
+    d.parada.disparar('storage', { key: CHAVE });
+    return vezes;
+  };
+  let vezes = gravacoesNoEvento((d) => lancar(d.outra));
+  checar('o ouvinte não grava nada', vezes === 0, String(vezes));
+  /* Fixa vencida e ainda não lançada: o redesenho comum a materializaria, que
+     é gravação, e o navegador avisaria a outra aba de volta. */
+  vezes = gravacoesNoEvento((d) => d.outra.D.criarRecorrencia({ descricao: 'aluguel',
+    valorCentavos: 900, diaDoMes: 1, inicioEm: '2026-01-01' }));
+  checar('o ouvinte não grava nem com conta fixa por lançar', vezes === 0, String(vezes));
+
+  // O formulário aberto foi desenhado com o acervo de quando abriu.
+  const abrirOrcamentos = (preparar) => {
+    const d = duas();
+    if (preparar) preparar(d.parada);
+    d.parada.dom.clicar('menu-btn');
+    d.parada.dom.clicar('orcamentos');
+    return d;
+  };
+  const campo = (a, cat) => a.dom.document.querySelectorAll('.orc-input')
+    .find((c) => c.dataset.cat === cat);
+  const limite = (a, cat) => {
+    a.D.recarregar();
+    const o = a.D.orcamentos().find((x) => x.categoria === cat);
+    return o ? o.limiteCentavos : null;
+  };
+
+  let d = abrirOrcamentos();
+  d.outra.D.definirOrcamento('mercado', 1000);
+  campo(d.parada, 'lazer').value = '50';
+  d.parada.dom.clicar('orc-salvar');
+  checar('salvar o formulário de orçamentos não apaga o limite que a outra aba definiu',
+    limite(d.outra, 'mercado') === 1000, String(limite(d.outra, 'mercado')));
+  checar('e grava o campo em que a pessoa mexeu',
+    limite(d.outra, 'lazer') === 5000, String(limite(d.outra, 'lazer')));
+
+  d = abrirOrcamentos((a) => a.D.definirOrcamento('mercado', 1000));
+  d.outra.D.definirOrcamento('mercado', 7000);
+  d.parada.dom.clicar('orc-salvar');
+  checar('campo intocado não desfaz o limite que a outra aba mudou',
+    limite(d.outra, 'mercado') === 7000, String(limite(d.outra, 'mercado')));
+
+  d = abrirOrcamentos((a) => a.D.definirOrcamento('mercado', 1000));
+  campo(d.parada, 'mercado').value = '';
+  d.parada.dom.clicar('orc-salvar');
+  checar('campo que a pessoa esvaziou continua apagando o limite',
+    limite(d.outra, 'mercado') === null, String(limite(d.outra, 'mercado')));
+}
+
 async function main() {
   // Se uma promessa nunca resolver, o node sai calado; o código já vai 1.
   process.exitCode = 1;
@@ -2925,6 +3007,7 @@ async function main() {
   await testarDownloadNaoAbortado();
   testarTelaVaziaDoAppInstalado();
   await testarOAcervoAtravessa();
+  testarAbaParada();
 
   console.log('\n' + '='.repeat(60));
   if (falhas.length) {
