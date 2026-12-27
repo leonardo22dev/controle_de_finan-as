@@ -385,6 +385,73 @@
       return true;
     }
 
+    /* Lança o que uma fixa tem de pendente, acumulando os ids em `criados`. */
+    function materializarUma(r, ate, criados) {
+      const ateAno = Number(ate.slice(0, 4));
+      const ateMes = Number(ate.slice(5, 7));
+
+      /* substituir() não valida o que vem do backup. Fixa sem início
+         aproveitável é pulada, sem lançar nem consertar: estourar aqui
+         travaria todas as outras, sem nada visível quebrar. */
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(r.inicioEm)) return;
+
+      let ano;
+      let mes;
+      if (r.ultimaCompetencia) {
+        [ano, mes] = r.ultimaCompetencia.split('-').map(Number);
+        [ano, mes] = R.somarMeses(ano, mes, 1);
+      } else {
+        ano = Number(r.inicioEm.slice(0, 4));
+        mes = Number(r.inicioEm.slice(5, 7));
+      }
+
+      let mudouSemGravar = false;
+      /* Conta que não existe (backup) vira "sem conta": pular mataria a conta
+         fixa todo mês, e perder só a atribuição é o mal menor. */
+      const contaId = obterConta(r.contaId) ? r.contaId : null;
+
+      while (ano < ateAno || (ano === ateAno && mes <= ateMes)) {
+        const vence = paraIso(new Date(ano, mes - 1, R.diaValido(ano, mes, r.diaDoMes)));
+
+        // Ainda não chegou o dia: não lança adiantado.
+        if (vence > ate) break;
+        // Passou da data de término: a recorrência acabou.
+        if (r.fimEm && vence > r.fimEm) break;
+
+        /* A competência é anotada ANTES de registrar, que já salva: assim
+           lançamento e anotação vão na mesma escrita. Salvos em separado,
+           uma recusa do armazenamento entre os dois (cota cheia) deixaria o
+           aluguel gravado sem a anotação, e ele sairia de novo. */
+        const anterior = r.ultimaCompetencia;
+        r.ultimaCompetencia = `${ano}-${String(mes).padStart(2, '0')}`;
+
+        if (vence >= r.inicioEm) {
+          try {
+            criados.push(...registrar({
+              tipo: r.tipo,
+              valorCentavos: r.valorCentavos,
+              categoria: r.categoria,
+              descricao: r.descricao,
+              data: vence,
+              contaId,
+              recorrenciaId: r.id,
+            }));
+          } catch (e) {
+            r.ultimaCompetencia = anterior;   // nada foi lançado
+            throw e;
+          }
+          mudouSemGravar = false;
+        } else {
+          mudouSemGravar = true;
+        }
+
+        [ano, mes] = R.somarMeses(ano, mes, 1);
+      }
+
+      // Só sobra o que salvar quando o mês foi pulado sem lançar nada.
+      if (mudouSemGravar) salvar();
+    }
+
     /* Cria os lançamentos das contas fixas que já venceram até `ate`
        (AAAA-MM-DD) e devolve os ids. Espelha materializar_recorrencias em
        app/lancamentos.py.
@@ -394,68 +461,15 @@
        no mês depois dela, então rodar de novo não acha nada pendente e o
        aluguel não é lançado em dobro. */
     function materializarRecorrencias(ate) {
-      const ateAno = Number(ate.slice(0, 4));
-      const ateMes = Number(ate.slice(5, 7));
       const criados = [];
 
       for (const r of recorrencias()) {
-        /* substituir() não valida o que vem do backup. Fixa sem início
-           aproveitável é pulada, sem lançar nem consertar: estourar aqui
-           travaria todas as outras, sem nada visível quebrar. */
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(r.inicioEm)) continue;
-
-        let ano;
-        let mes;
-        if (r.ultimaCompetencia) {
-          [ano, mes] = r.ultimaCompetencia.split('-').map(Number);
-          [ano, mes] = R.somarMeses(ano, mes, 1);
-        } else {
-          ano = Number(r.inicioEm.slice(0, 4));
-          mes = Number(r.inicioEm.slice(5, 7));
+        // Um registro ruim não pode impedir os outros de saírem.
+        try {
+          materializarUma(r, ate, criados);
+        } catch (e) {
+          console.error(`conta fixa ${r.id} não pôde ser lançada`, e);
         }
-
-        let mudouSemGravar = false;
-
-        while (ano < ateAno || (ano === ateAno && mes <= ateMes)) {
-          const vence = paraIso(new Date(ano, mes - 1, R.diaValido(ano, mes, r.diaDoMes)));
-
-          // Ainda não chegou o dia: não lança adiantado.
-          if (vence > ate) break;
-          // Passou da data de término: a recorrência acabou.
-          if (r.fimEm && vence > r.fimEm) break;
-
-          /* A competência é anotada ANTES de registrar, que já salva: assim
-             lançamento e anotação vão na mesma escrita. Salvos em separado,
-             uma recusa do armazenamento entre os dois (cota cheia) deixaria o
-             aluguel gravado sem a anotação, e ele sairia de novo. */
-          const anterior = r.ultimaCompetencia;
-          r.ultimaCompetencia = `${ano}-${String(mes).padStart(2, '0')}`;
-
-          if (vence >= r.inicioEm) {
-            try {
-              criados.push(...registrar({
-                tipo: r.tipo,
-                valorCentavos: r.valorCentavos,
-                categoria: r.categoria,
-                descricao: r.descricao,
-                data: vence,
-                contaId: r.contaId,
-                recorrenciaId: r.id,
-              }));
-            } catch (e) {
-              r.ultimaCompetencia = anterior;   // nada foi lançado
-              throw e;
-            }
-            mudouSemGravar = false;
-          } else {
-            mudouSemGravar = true;
-          }
-
-          [ano, mes] = R.somarMeses(ano, mes, 1);
-        }
-
-        // Só sobra o que salvar quando o mês foi pulado sem lançar nada.
-        if (mudouSemGravar) salvar();
       }
 
       return criados;

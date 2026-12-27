@@ -825,6 +825,39 @@ function testarMaterializar() {
       m.recorrencias()[0].ultimaCompetencia === (ruim.ultimaCompetencia ?? null),
       String(m.recorrencias()[0].ultimaCompetencia));
   }
+
+  /* Mesmo caminho, outros estragos. */
+  function importar(estragoDaPrimeira) {
+    const m = criarDados(armazenamentoFalso());
+    const ruim = { ...boa, id: 1, descricao: 'aluguel', diaDoMes: 1,
+      inicioEm: '2026-12-01', ...estragoDaPrimeira };
+    m.substituir(JSON.parse(JSON.stringify({ versao: 3, lancamentos: [],
+      contas: [], orcamentos: [], recorrencias: [ruim, boa] })));
+    let erro = '';
+    const aviso = console.error;
+    console.error = () => {};            // o aviso e esperado aqui
+    try { m.materializarRecorrencias('2026-12-20'); } catch (e) { erro = e.message; }
+    finally { console.error = aviso; }
+    const lancados = m.estado().lancamentos;
+    return { m, erro, lancados, saiu: lancados.map((x) => x.descricao).join() };
+  }
+
+  // Conta que nao existe: sai sem conta, em vez de sumir todo mes.
+  const semDono = importar({ contaId: 999 });
+  checar('conta inexistente nao trava as outras fixas',
+    semDono.saiu.includes('internet'), semDono.erro || semDono.saiu);
+  const orfao = semDono.lancados.find((x) => x.descricao === 'aluguel');
+  checar('fixa com conta inexistente sai sem conta',
+    !!orfao && orfao.contaId === null, semDono.erro || semDono.saiu);
+  checar('e sem fatura', !!orfao && orfao.faturaEm === null,
+    semDono.erro || semDono.saiu);
+
+  // Qualquer outro estouro fica contido na fixa que o causou.
+  const quebrada = importar({ valorCentavos: -1 });
+  checar('fixa que estoura nao trava as outras', quebrada.saiu === 'internet',
+    quebrada.erro || quebrada.saiu);
+  checar('e a que estourou nao ganha competencia',
+    quebrada.m.recorrencias()[0].ultimaCompetencia === null);
 }
 
 // ---------------------------------------------------------------------------
