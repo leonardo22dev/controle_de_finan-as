@@ -22,13 +22,29 @@ function armazenamentoFalso() {
   };
 }
 
-function carregarApp() {
+/* Relógio parado em 'AAAA-MM-DD'. A pergunta retroativa depende de o dia já ter
+   chegado: com o relógio de verdade o teste mudaria de resultado conforme o
+   dia em que roda. */
+function relogio(hoje) {
+  const [a, m, d] = hoje.split('-').map(Number);
+  return class extends Date {
+    constructor(...args) {
+      if (args.length) super(...args); else super(a, m - 1, d, 12);
+    }
+  };
+}
+
+/* `armazenamento` repetido entre duas cargas é o mesmo aparelho reabrindo o
+   app. `confirmar` recebe o texto do confirm() e devolve a resposta. */
+function carregarApp({ hoje, confirmar = () => true,
+  armazenamento = armazenamentoFalso() } = {}) {
   const fonte = ['regras.js', 'dados.js', 'parser.js', 'icones.js']
     .map((a) => fs.readFileSync(path.join(PWA, a), 'utf8'))
     .join('\n;\n')
     // No navegador `window.Parser = …` cria uma global, então o app.js usa
     // `Parser` solto. Aqui o window é um objeto comum, então declaramos.
     + '\n;const Parser = window.Parser;\nconst Icones = window.Icones;\n'
+    + 'const Regras = window.Regras;\n'
     + fs.readFileSync(path.join(PWA, 'app.js'), 'utf8')
     + '\n;return { processar, registrar, verSaldo, verFaturas, verOrcamento, D,'
     + ' abrirFolha, fecharFolha, moverMes, ehMesCorrente, renderizar, iso, isoHoje,'
@@ -48,7 +64,7 @@ function carregarApp() {
 
   const ouvintesJanela = {};
   const janela = {
-    localStorage: armazenamentoFalso(),
+    localStorage: armazenamento,
     addEventListener: (tipo, fn) => {
       (ouvintesJanela[tipo] = ouvintesJanela[tipo] || []).push(fn);
     },
@@ -58,9 +74,9 @@ function carregarApp() {
 
   // eslint-disable-next-line no-new-func
   const api = new Function('window', 'document', 'navigator', 'alert', 'confirm',
-    'localStorage', 'setTimeout', fonte)(
-    janela, dom.document, janela.navigator, () => {}, () => true,
-    janela.localStorage, () => {},
+    'localStorage', 'setTimeout', 'Date', fonte)(
+    janela, dom.document, janela.navigator, () => {}, confirmar,
+    janela.localStorage, () => {}, hoje ? relogio(hoje) : Date,
   );
 
   // Dispara o DOMContentLoaded, que é onde o app registra tudo.
@@ -889,7 +905,7 @@ function testarCromoConfianca() {
   const a = carregarApp();
 
   const icos = a.dom.document.querySelectorAll('.ico');
-  checar('ha um lugar de icone por botao do cromo', icos.length === 12, String(icos.length));
+  checar('ha um lugar de icone por botao do cromo', icos.length === 13, String(icos.length));
   const vazios = icos.filter((el) => !el.innerHTML.startsWith('<svg'))
     .map((el) => el.dataset.icone);
   checar('o app desenha todos eles', icos.length > 0 && vazios.length === 0,
@@ -913,6 +929,241 @@ function testarCromoConfianca() {
   checar('a seta volta um mes', a.dom.porId('mes-nome').textContent !== antes);
   a.dom.clicar('mes-prox');
   checar('a outra seta avanca', a.dom.porId('mes-nome').textContent === antes);
+}
+
+function abrirFixas(a) {
+  a.dom.clicar('menu-btn');
+  a.dom.clicar('contas-fixas');
+}
+
+function preencherFixa(a, { descricao = 'aluguel', valor = '1.500,00', dia = '5' } = {}) {
+  abrirFixas(a);
+  a.dom.digitar('fixa-descricao', descricao);
+  a.dom.digitar('fixa-valor', valor);
+  a.dom.digitar('fixa-dia', dia);
+  a.dom.clicar('fixa-criar');
+}
+
+const corpoDaFolha = (a) => a.dom.porId('folha-form-corpo');
+
+function testarContasFixas() {
+  grupo('tela de contas fixas');
+  const a = carregarApp();
+
+  a.dom.clicar('menu-btn');
+  a.dom.clicar('contas-fixas');
+  checar('o menu abre a folha de fixas', a.dom.porId('folha-form').hidden === false);
+  checar('o menu fecha ao abrir', a.dom.porId('menu').hidden === true);
+  checar('formulario montado', a.dom.porId('fixa-descricao') !== null
+    && a.dom.porId('fixa-valor') !== null
+    && a.dom.porId('fixa-dia') !== null
+    && a.dom.porId('fixa-categoria') !== null);
+
+  // Criar pela interface, nao pela camada de dados.
+  a.dom.digitar('fixa-descricao', 'aluguel');
+  a.dom.digitar('fixa-valor', '1.500,00');
+  a.dom.digitar('fixa-dia', '5');
+  a.dom.digitar('fixa-categoria', 'moradia');
+  a.dom.clicar('fixa-criar');
+
+  const fixas = a.D.recorrencias();
+  checar('a fixa foi criada', fixas.length === 1, String(fixas.length));
+  checar('valor lido em centavos', fixas[0].valorCentavos === 150000,
+    String(fixas[0].valorCentavos));
+  checar('dia lido', fixas[0].diaDoMes === 5);
+  checar('categoria lida', fixas[0].categoria === 'moradia');
+  checar('sem conta escolhida fica null', fixas[0].contaId === null,
+    String(fixas[0].contaId));
+
+  // A lista mostra o que existe, com os dois botoes.
+  abrirFixas(a);
+  const corpo = limpo(a.dom.porId('folha-form-corpo').innerHTML);
+  checar('a lista mostra a fixa', corpo.includes('aluguel'), corpo.slice(0, 200));
+  checar('a lista mostra o valor', corpo.includes('1.500,00'), corpo.slice(0, 200));
+  checar('a lista mostra o dia', /dia 5/i.test(corpo), corpo.slice(0, 200));
+  const pausar = corpoDaFolha(a).querySelector('.btn-pausar-fixa');
+  const remover = corpoDaFolha(a).querySelector('.btn-remover-fixa');
+  checar('os dois botoes levam o id da fixa', pausar !== null && remover !== null
+    && pausar.dataset.fixa === String(fixas[0].id)
+    && remover.dataset.fixa === String(fixas[0].id));
+
+  // Campo faltando nao cria e explica. Cada caso preenche todo o resto: com
+  // dois campos vazios, um deles seguraria a criacao no lugar do outro.
+  let perguntas = 0;
+  const contar = () => { perguntas++; return true; };
+  for (const [caso, campos, mensagem] of [
+    ['sem descricao', { descricao: '   ' }, /descri/i],
+    ['sem valor', { valor: '' }, /valor/i],
+    ['valor zero', { valor: '0' }, /valor/i],
+    ['sem dia', { dia: '' }, /dia/i],
+    ['dia 99', { dia: '99' }, /dia/i],
+    ['dia quebrado', { dia: '5.5' }, /dia/i],
+  ]) {
+    const b = carregarApp({ confirmar: contar });
+    preencherFixa(b, campos);
+    const erro = b.dom.porId('fixa-erro');
+    checar(`${caso} nao cria`, b.D.recorrencias().length === 0);
+    checar(`${caso}: o erro aparece e diz o campo`,
+      erro.hidden === false && mensagem.test(erro.textContent), erro.textContent);
+  }
+  checar('formulario invalido nao faz pergunta nenhuma', perguntas === 0,
+    String(perguntas));
+
+  const c = carregarApp();
+  const conta = c.D.criarConta({ nome: 'Nubank', tipo: 'corrente' });
+  abrirFixas(c);
+  c.dom.digitar('fixa-descricao', 'luz');
+  c.dom.digitar('fixa-valor', '100');
+  c.dom.digitar('fixa-dia', '1');
+  c.dom.digitar('fixa-conta', String(conta));
+  c.dom.clicar('fixa-criar');
+  checar('a conta escolhida e guardada como numero',
+    c.D.recorrencias()[0].contaId === conta, String(c.D.recorrencias()[0].contaId));
+}
+
+function testarPerguntaRetroativa() {
+  grupo('o mes corrente ja foi lancado?');
+
+  const montar = (hoje, resposta, dia) => {
+    const perguntas = [];
+    const armazenamento = armazenamentoFalso();
+    const a = carregarApp({ hoje, armazenamento,
+      confirmar: (t) => { perguntas.push(t); return resposta; } });
+    preencherFixa(a, { dia });
+    // Reabrir: mesmo aparelho, outro dia.
+    const reabrir = (quando) => carregarApp({ hoje: quando, armazenamento });
+    return { a, perguntas, reabrir };
+  };
+  const datas = (a) => a.D.estado().lancamentos.map((l) => l.data).join(',');
+
+  const sim = montar('2026-03-15', true, '5');
+  checar('dia que ja chegou pergunta uma vez', sim.perguntas.length === 1,
+    String(sim.perguntas.length));
+  checar('a pergunta nomeia a fixa e o mes',
+    String(sim.perguntas[0]).includes('Você já lançou aluguel de março?'),
+    sim.perguntas[0]);
+  checar('"ja lancei" nao lanca nada', datas(sim.a) === '', datas(sim.a));
+  checar('"ja lancei" grava a competencia corrente',
+    sim.a.D.recorrencias()[0].ultimaCompetencia === '2026-03',
+    String(sim.a.D.recorrencias()[0].ultimaCompetencia));
+  const abril = sim.reabrir('2026-04-06');
+  checar('no mes seguinte sai so o mes novo', datas(abril) === '2026-04-05',
+    datas(abril));
+
+  const nao = montar('2026-03-15', false, '5');
+  checar('"nao lancei" lanca o mes corrente uma vez', datas(nao.a) === '2026-03-05',
+    datas(nao.a));
+  const denovo = nao.reabrir('2026-03-16');
+  checar('reabrir nao lanca de novo', datas(denovo) === '2026-03-05', datas(denovo));
+
+  const hojeMesmo = montar('2026-03-15', true, '15');
+  checar('o proprio dia ja conta como chegado', hojeMesmo.perguntas.length === 1);
+
+  // Dia 31 num mes de 30: vence no dia 30, entao no dia 30 ja chegou.
+  const curto = montar('2026-04-30', true, '31');
+  checar('mes curto: dia 31 ja chegou no dia 30', curto.perguntas.length === 1);
+  checar('mes curto: "ja lancei" nao lanca', datas(curto.a) === '', datas(curto.a));
+
+  const depois = montar('2026-03-15', true, '20');
+  checar('dia que nao chegou nao pergunta', depois.perguntas.length === 0,
+    String(depois.perguntas.length));
+  checar('e nada e lancado antes da hora', datas(depois.a) === '', datas(depois.a));
+  const noDia = depois.reabrir('2026-03-20');
+  checar('no dia, abrir o app lanca', datas(noDia) === '2026-03-20', datas(noDia));
+}
+
+function testarPausarERemover() {
+  grupo('pausar e remover fixa');
+
+  let resposta = false;
+  let pergunta = '';
+  const confirmar = (t) => { pergunta = t; return resposta; };
+  const armazenamento = armazenamentoFalso();
+  const a = carregarApp({ hoje: '2026-03-15', armazenamento, confirmar });
+  preencherFixa(a);               // resposta "nao lancei": sai o de marco
+
+  abrirFixas(a);
+  corpoDaFolha(a).querySelector('.btn-pausar-fixa').click();
+  checar('pausar sem confirmar nao pausa', a.D.recorrencias().length === 1);
+  resposta = true;
+  corpoDaFolha(a).querySelector('.btn-pausar-fixa').click();
+  checar('pausar confirmado pausa', a.D.recorrencias().length === 0
+    && a.D.recorrencias(true).length === 1);
+  const corpo = limpo(corpoDaFolha(a).innerHTML);
+  checar('a pausada continua listada, marcada', corpo.includes('aluguel')
+    && corpo.includes('pausada'), corpo);
+  checar('pausada nao tem botao de pausar nem de retomar',
+    corpoDaFolha(a).querySelector('.btn-pausar-fixa') === null
+    && !/retomar|reativar/i.test(corpo), corpo);
+
+  const abril = carregarApp({ hoje: '2026-04-10', armazenamento });
+  checar('pausada nao e lancada', abril.D.estado().lancamentos.length === 1,
+    String(abril.D.estado().lancamentos.length));
+
+  resposta = false;
+  corpoDaFolha(a).querySelector('.btn-remover-fixa').click();
+  checar('remover sem confirmar nao remove', a.D.recorrencias(true).length === 1);
+  checar('a confirmacao diz que os lancamentos ficam',
+    /lançamentos[^.]*ficam/i.test(pergunta), pergunta);
+  resposta = true;
+  corpoDaFolha(a).querySelector('.btn-remover-fixa').click();
+  checar('remover confirmado remove', a.D.recorrencias(true).length === 0);
+  checar('o lancamento criado fica', a.D.estado().lancamentos.length === 1);
+  checar('a folha e remontada sem a fixa',
+    !limpo(corpoDaFolha(a).innerHTML).includes('aluguel'));
+
+  a.dom.clicar('apagar-tudo');
+  checar('"apagar tudo" avisa que as fixas tambem somem',
+    /contas fixas/i.test(pergunta), pergunta);
+}
+
+function testarFixaInutilizavel() {
+  grupo('fixa vinda torta de um backup');
+  const a = carregarApp();
+  const base = { inicioEm: '2026-01-01', categoria: 'moradia' };
+  a.D.substituir({ versao: 3, contas: [], orcamentos: [], lancamentos: [],
+    recorrencias: [
+      { ...base, id: 1, descricao: 'sem numeros', valorCentavos: 'abc' },
+      { ...base, id: 2, descricao: 'dia torto', valorCentavos: 5000, diaDoMes: 40 },
+      { id: 3, descricao: 'sem inicio', valorCentavos: 5000, diaDoMes: 5 },
+    ] });
+  abrirFixas(a);
+  const corpo = limpo(corpoDaFolha(a).innerHTML);
+  checar('as tres aparecem', ['sem numeros', 'dia torto', 'sem inicio']
+    .every((n) => corpo.includes(n)), corpo);
+  checar('nada de NaN ou undefined', !/NaN|undefined|null|abc/.test(corpo), corpo);
+  checar('valor ilegivel e dito', corpo.includes('valor inválido'), corpo);
+  checar('dia ilegivel e dito', corpo.includes('dia inválido'), corpo);
+  checar('as tres avisam que nao estao sendo lancadas',
+    (corpo.match(/não está sendo lançada/g) || []).length === 3, corpo);
+  checar('dia valido da terceira continua visivel', /dia 5\b/.test(corpo), corpo);
+  corpoDaFolha(a).querySelector('.btn-remover-fixa').click();
+  checar('da para remover', a.D.recorrencias(true).length === 2);
+}
+
+function testarMaterializarNaAbertura() {
+  grupo('a fixa vira lancamento sozinha');
+  const armazenamento = armazenamentoFalso();
+  const a = carregarApp({ armazenamento });
+  const antes = a.D.estado().lancamentos.length;
+
+  // Uma fixa cujo dia ja passou, com a competencia anterior ja fechada:
+  // abrir o app tem de criar a deste mes, e abrir de novo nao pode duplicar.
+  const hoje = a.isoHoje();
+  const [ano, mes] = hoje.split('-');
+  a.D.criarRecorrencia({ valorCentavos: 150000, categoria: 'moradia',
+    descricao: 'aluguel', diaDoMes: 1, inicioEm: `${ano}-${mes}-01` });
+
+  // Abrir de verdade: outra carga sobre o mesmo aparelho.
+  const b = carregarApp({ armazenamento });
+  const depois = b.D.estado().lancamentos.length;
+  checar('abrir o app materializa', depois === antes + 1, `${antes} -> ${depois}`);
+  checar('o lancamento aparece na lista',
+    limpo(b.dom.porId('recentes-conteudo').innerHTML).includes('aluguel'));
+  const c = carregarApp({ armazenamento });
+  checar('abrir de novo nao duplica',
+    c.D.estado().lancamentos.length === depois,
+    String(c.D.estado().lancamentos.length));
 }
 
 // ---------------------------------------------------------------------------
@@ -943,6 +1194,11 @@ function main() {
   testarInicioConfianca();
   testarTransacoesConfianca();
   testarCromoConfianca();
+  testarContasFixas();
+  testarPerguntaRetroativa();
+  testarPausarERemover();
+  testarFixaInutilizavel();
+  testarMaterializarNaAbertura();
 
   console.log('\n' + '='.repeat(60));
   if (falhas.length) {

@@ -404,10 +404,13 @@ somem.
 |---|---|---|
 | Contas, cartão, fatura, parcelas, orçamento | sim | sim |
 | Grade de categorias com teclado | não | **sim** |
-| Contas fixas (aluguel todo dia 5) | sim | **não** |
+| Contas fixas (aluguel todo dia 5) | sim | **sim** |
 | Corrigir lançamento (`/corrigir`) | sim | não (só apagar) |
 | Transferência entre contas | sim | só o pagamento de fatura |
 | Onde ficam os dados | SQLite no servidor | `localStorage` do aparelho |
+
+Cadastrar a mesma conta fixa no bot **e** no app cria dois aluguéis, um em cada
+acervo. Os dois não se conhecem, então nenhum deles tem como avisar da repetição.
 
 **Os dados não sincronizam.** O que você lança no WhatsApp não aparece no app e
 vice-versa. Isso não se resolve portando mais código: é o trabalho de dar um
@@ -483,7 +486,6 @@ Só alertas proativos fora da janela são cobrados.
 - **Exportar CSV / dashboard web.**
 - **Sincronizar o app com o bot.** Hoje são dois acervos separados (ver "As duas
   metades"). Exige servidor — o mesmo trabalho de login e conta de usuário.
-- **Contas fixas no app.** Existem no bot; no PWA ainda não.
 - **Corrigir lançamento no app.** No bot é `/corrigir <id> valor=…`; no app só
   dá para apagar.
 - **Login, conta de usuário e cobrança.** O núcleo já isola tudo por

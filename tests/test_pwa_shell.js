@@ -547,7 +547,8 @@ function testarFolhaConfianca() {
   checar('título da folha no tamanho de título',
     /font-size:\s*var\(--t-xl\)/.test(regra('.folha-titulo')));
 
-  for (const s of ['.dica', '.btn-arquivar']) {
+  for (const s of ['.dica', '.btn-arquivar', '.btn-pausar-fixa',
+    '.btn-remover-fixa']) {
     const m = regra(s).match(/min-height:\s*(\d+)px/);
     checar(`${s} tem ao menos 44px`, m !== null && Number(m[1]) >= 44,
       m ? m[1] : 'sem min-height');
@@ -630,7 +631,8 @@ function testarCromo() {
     .map(([, atrib, miolo]) => [(atrib.match(/\sid="([^"]+)"/) || [])[1],
       { atrib, miolo }]));
   const soIcone = ['mes-ant', 'mes-prox', 'instalar', 'menu-btn', 'fab'];
-  for (const id of [...soIcone, 'nova-conta', 'orcamentos', 'exportar', 'importar',
+  for (const id of [...soIcone, 'nova-conta', 'orcamentos', 'contas-fixas',
+    'exportar', 'importar',
     'apagar-tudo', 'nav-inicio', 'nav-transacoes']) {
     const b = botoes.get(id) || { atrib: '', miolo: '' };
     const nome = (b.miolo.match(/data-icone="([^"]+)"/) || [])[1];

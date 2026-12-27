@@ -360,6 +360,9 @@ function renderTransacoes() {
 }
 
 function renderizar() {
+  // Seguro chamar sempre: a idempotência é por competência (AAAA-MM), então
+  // redesenhar não lança o aluguel de novo. Vem antes para as somas já o verem.
+  D.materializarRecorrencias(isoHoje());
   $('#mes-nome').textContent =
     `${MESES[mesVisivel.mes]} ${mesVisivel.ano !== agora.getFullYear() ? mesVisivel.ano : ''}`.trim();
   $('#mes-prox').disabled = ehMesCorrente();
@@ -999,7 +1002,8 @@ function importar(arquivo) {
 }
 
 function apagarTudo() {
-  if (!confirm('Apagar TODOS os lançamentos, contas e orçamentos? Isso não tem volta.'
+  if (!confirm('Apagar TODOS os lançamentos, contas, contas fixas e orçamentos? '
+    + 'Isso não tem volta.'
     + '\n\nDica: exporte antes pelo menu.')) return;
   D.limpar();
   renderizar();
@@ -1133,6 +1137,146 @@ function salvarOrcamentos() {
     else D.removerOrcamento(cat);
   }
   fecharForm();
+  renderizar();
+}
+
+/* Backup torto pode trazer valor ou dia que não são número: a fixa é guardada
+   como veio e a materialização a pula. A lista precisa dizer isso, em vez de
+   mostrar "NaN" ou deixar a pessoa achar que o aluguel está sendo lançado. */
+function itemFixa(r) {
+  const valorOk = Number.isInteger(r.valorCentavos) && r.valorCentavos > 0;
+  const diaOk = Number.isInteger(r.diaDoMes) && r.diaDoMes >= 1 && r.diaDoMes <= 31;
+  const inicioOk = /^\d{4}-\d{2}-\d{2}$/.test(r.inicioEm);
+  const detalhe = [
+    valorOk ? brl(r.valorCentavos) : 'valor inválido',
+    diaOk ? `dia ${r.diaDoMes}` : 'dia inválido',
+    escapar(Parser.ROTULOS[r.categoria] || r.categoria),
+  ].join(' · ');
+
+  let situacao = '';
+  if (!r.ativa) situacao = 'pausada';
+  else if (!valorOk || !diaOk || !inicioOk) situacao = 'não está sendo lançada';
+
+  // Sem botão de retomar, de propósito: retomar lançaria todos os meses em que
+  // a fixa ficou parada, gastos que nunca aconteceram.
+  const pausar = r.ativa
+    ? `<button class="btn-pausar-fixa" data-fixa="${r.id}">pausar</button>`
+    : '';
+
+  return `
+    <div class="form-conta">
+      <span class="fixa-info">${escapar(r.descricao)}
+        <span class="conta-tipo fixa-detalhe">${detalhe}</span>
+        ${situacao ? `<span class="conta-tipo fixa-detalhe">${situacao}</span>` : ''}
+      </span>
+      <span class="fixa-acoes">${pausar}
+        <button class="btn-remover-fixa" data-fixa="${r.id}">remover</button>
+      </span>
+    </div>`;
+}
+
+function formFixas() {
+  // As pausadas entram na lista: fora dela não haveria como removê-las.
+  const existentes = D.recorrencias(true);
+  const lista = existentes.length
+    ? '<div class="form-sec">Suas contas fixas</div>' + existentes.map(itemFixa).join('')
+    : '';
+
+  const categorias = Parser.CATEGORIAS_GASTO
+    .map((c) => `<option value="${c}">${escapar(Parser.ROTULOS[c] || c)}</option>`)
+    .join('');
+  const contas = D.contas()
+    .map((c) => `<option value="${c.id}">${escapar(c.nome)}</option>`)
+    .join('');
+
+  return `
+    <p class="form-dica">Todo mês, no dia escolhido, o app lança sozinho quando
+      você o abre.</p>
+    <div class="form-sec">Nova conta fixa</div>
+    <label class="campo">
+      <span>Descrição</span>
+      <input id="fixa-descricao" type="text" placeholder="Aluguel" autocomplete="off">
+    </label>
+    <label class="campo">
+      <span>Valor</span>
+      <input id="fixa-valor" type="text" inputmode="decimal" placeholder="0,00">
+    </label>
+    <label class="campo">
+      <span>Categoria</span>
+      <select id="fixa-categoria">${categorias}</select>
+    </label>
+    <label class="campo">
+      <span>Dia do mês</span>
+      <input id="fixa-dia" type="number" min="1" max="31" placeholder="5">
+    </label>
+    <label class="campo">
+      <span>Conta</span>
+      <select id="fixa-conta"><option value="">sem conta</option>${contas}</select>
+    </label>
+    <div class="form-erro" id="fixa-erro" hidden></div>
+    <button class="btn-principal" id="fixa-criar">Criar conta fixa</button>
+    ${lista}`;
+}
+
+function salvarFixa() {
+  const erro = $('#fixa-erro');
+  const falhar = (mensagem) => { erro.textContent = mensagem; erro.hidden = false; };
+
+  const descricao = $('#fixa-descricao').value.trim();
+  const valorCentavos = lerCentavos($('#fixa-valor').value);
+  const diaDoMes = Number($('#fixa-dia').value);
+  const conta = $('#fixa-conta').value;
+
+  // Tudo conferido antes da pergunta: não se pergunta sobre o que não vai
+  // ser criado.
+  if (!descricao) return falhar('Dê uma descrição, como "aluguel".');
+  if (!(valorCentavos > 0)) return falhar('Informe um valor maior que zero.');
+  if (!Number.isInteger(diaDoMes) || diaDoMes < 1 || diaDoMes > 31) {
+    return falhar('O dia do mês precisa ser um número de 1 a 31.');
+  }
+
+  const hoje = isoHoje();
+  const competencia = hoje.slice(0, 7);
+  const [ano, mes, dia] = hoje.split('-').map(Number);
+  // Mesmo ajuste de mês curto que a materialização usa: dia 31 vence no 30.
+  const chegou = Regras.diaValido(ano, mes, diaDoMes) <= dia;
+  const jaLancada = chegou && confirm(
+    `Você já lançou ${descricao} de ${MESES[mes - 1]}?\n\n`
+    + 'OK: já lancei, não lançar de novo.\nCancelar: ainda não, lançar agora.');
+
+  try {
+    D.criarRecorrencia({
+      valorCentavos,
+      diaDoMes,
+      descricao,
+      categoria: $('#fixa-categoria').value || 'outros',
+      contaId: conta ? Number(conta) : null,
+      // Do começo do mês: assim o mês corrente conta, e nenhum anterior.
+      inicioEm: `${competencia}-01`,
+      // Gravada já na criação: corrigir depois abriria espaço para o
+      // lançamento sair em dobro.
+      ultimaCompetencia: jaLancada ? competencia : null,
+    });
+  } catch (e) {
+    return falhar(e.message);
+  }
+  fecharForm();
+  renderizar();   // materializa o que já venceu
+}
+
+/* Pausar e remover pedem confirmação; a folha é remontada em seguida. */
+function mexerNaFixa(id, remover) {
+  const r = D.obterRecorrencia(id);
+  if (!r) return;
+  const pergunta = remover
+    ? `Remover a conta fixa "${r.descricao}"? Os lançamentos que ela já criou `
+      + 'ficam no histórico.'
+    : `Pausar "${r.descricao}"? Ela deixa de ser lançada e não dá para retomar `
+      + 'por aqui. O que já foi lançado continua.';
+  if (!confirm(pergunta)) return;
+  if (remover) D.removerRecorrencia(r.id);
+  else D.pausarRecorrencia(r.id);
+  abrirForm('Contas fixas', formFixas());
   renderizar();
 }
 
@@ -1278,12 +1422,22 @@ document.addEventListener('DOMContentLoaded', () => {
     $('#menu').hidden = true;
     abrirForm('Orçamentos do mês', formOrcamento());
   });
+  $('#contas-fixas').addEventListener('click', () => {
+    $('#menu').hidden = true;
+    abrirForm('Contas fixas', formFixas());
+  });
 
   // Um ouvinte só para a folha inteira: o conteúdo é remontado a cada abertura,
   // então prender ouvinte em cada botão vazaria a cada render.
   $('#folha-form').addEventListener('click', (e) => {
     if (e.target.id === 'conta-criar') salvarConta();
     else if (e.target.id === 'orc-salvar') salvarOrcamentos();
+    else if (e.target.id === 'fixa-criar') salvarFixa();
+    else if (e.target.classList.contains('btn-pausar-fixa')) {
+      mexerNaFixa(e.target.dataset.fixa, false);
+    } else if (e.target.classList.contains('btn-remover-fixa')) {
+      mexerNaFixa(e.target.dataset.fixa, true);
+    }
     else if (e.target.id === 'pagar-confirmar') {
       confirmarPagamento(Number(e.target.dataset.cartao), e.target.dataset.fatura);
     } else if (e.target.classList.contains('btn-arquivar')) {

@@ -817,7 +817,9 @@ main {
 }
 .form-conta:last-child { border-bottom: 0; }
 
-.btn-arquivar {
+.btn-arquivar,
+.btn-pausar-fixa,
+.btn-remover-fixa {
   border: 0;
   background: none;
   color: var(--tinta-fraca);
@@ -828,6 +830,11 @@ main {
   padding: 0 var(--e2);
   min-height: 44px;
 }
+
+/* Linha de conta fixa: o texto quebra, os dois botões não encolhem. */
+.fixa-info { min-width: 0; overflow-wrap: anywhere; }
+.fixa-detalhe { display: block; }
+.fixa-acoes { display: flex; flex-shrink: 0; }
 
 
 /* ==========================================================================
