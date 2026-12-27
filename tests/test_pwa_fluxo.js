@@ -2744,10 +2744,15 @@ function testarTelaVaziaDoAppInstalado() {
     aberturas === 1, String(aberturas));
 }
 
-/* O caminho inteiro, ponta a ponta: o arquivo que o toque em instalar baixou é
-   o mesmo que o app instalado consegue importar. Sem isto cada metade passa
-   sozinha — baixa um arquivo, oferece importar — e o acervo não atravessa, que
-   é a única coisa que esta leva existe para fazer. */
+/* O caminho inteiro, ponta a ponta: o arquivo que o toque em instalar gerou é o
+   mesmo que o app instalado consegue importar. Sem isto cada metade passa
+   sozinha — uma gera um arquivo, a outra oferece importar — e o acervo não
+   atravessa, que é a única coisa que esta leva existe para fazer.
+
+   "Gerou", e não "baixou": o que este grupo tem na mão é o Blob interceptado no
+   `createObjectURL`, não um arquivo salvo no aparelho. Se o navegador recusa o
+   download, o conteúdo testado aqui é o mesmo e o arquivo não existe — e é por
+   isso que a frase do app manda exportar pelo menu quando ele não aparece. */
 async function testarOAcervoAtravessa() {
   grupo('o acervo atravessa de verdade');
 
@@ -2768,13 +2773,13 @@ async function testarOAcervoAtravessa() {
   checar('o app instalado abre vazio, com a oferta a vista',
     /Já usava pelo navegador/i.test(tela()), tela());
 
-  // O dedo: toca na oferta, escolhe o arquivo que a instalação baixou.
+  // O dedo: toca na oferta, escolhe o arquivo que a instalação gerou.
   app.dom.clicar('importar-backup');
   const campo = app.dom.porId('arquivo');
   campo.files = [{ texto: baixado }];
   campo.dispatchEvent('change');
 
-  checar('o arquivo baixado na instalacao importa sem reclamar',
+  checar('o arquivo gerado na instalacao importa sem reclamar',
     app.avisos.length === 0, app.avisos.join(' | '));
   checar('e o lancamento da aba aparece no app instalado',
     /mercado/.test(tela()) && /45,00/.test(tela()), tela().slice(0, 140));

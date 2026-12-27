@@ -386,8 +386,9 @@ Cloudflare Pages, Netlify e Vercel funcionam igual, com o mesmo custo: zero.
 
 - **Android/Chrome:** aparece um botão de instalar (seta para baixo) no cabeçalho, ou *menu → Instalar app*.
 - **iPhone/Safari:** *Compartilhar → Adicionar à Tela de Início*. Depois do
-  primeiro lançamento o app mostra uma barra que explica esse caminho e baixa o
-  backup junto. (Não funciona pelo Chrome no iPhone — tem que ser o Safari.)
+  primeiro lançamento o app mostra uma barra que explica esse caminho e pede o
+  backup ao navegador junto. (Não funciona pelo Chrome no iPhone — tem que ser o
+  Safari.)
 
 ### O preço de não ter servidor
 

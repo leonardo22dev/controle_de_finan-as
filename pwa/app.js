@@ -1206,8 +1206,13 @@ function agirNoAviso() {
     /* Sem `beforeinstallprompt` a instalação acontece fora do nosso código
        (Compartilhar → Adicionar à Tela de Início), então pedir a instrução é o
        último momento em que ele roda: o backup sai junto, com o mesmo portão
-       do instalarApp(). Mandar "exporte uma cópia pelo menu", como dizia
-       antes, seria mandar fazer à mão o que o app acabou de fazer. */
+       do instalarApp().
+
+       Antes, esta frase mandava "exporte uma cópia pelo menu" e era só isso: o
+       primeiro passo ficava na mão da pessoa. Agora o toque já pede o arquivo,
+       e o menu desceu a plano B dentro do AVISO_DO_BACKUP, para o caso de o
+       navegador não entregar o download — o que ele pode fazer calado. O que
+       mudou é quem dá o primeiro passo, não o menu ter deixado de servir. */
     const comDados = temLancamentos();
     if (comDados) exportar();
     $('#aviso-armazenamento-como').textContent = (ehIOS()
