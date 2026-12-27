@@ -355,6 +355,65 @@
       return saíram;
     }
 
+    /* Corrige um lançamento. Chave ausente não mexe; presente com null limpa
+       (diferente do Python, onde None é "não mexe": aqui "sem conta" é um
+       estado que a pessoa pode escolher). Tudo é conferido antes da primeira
+       escrita, para uma recusa não deixar metade dos campos gravados. */
+    function editar(id, campos) {
+      const l = obterLancamento(id);
+      if (!l) throw new Error(`lançamento ${id} não existe`);
+
+      /* O pagamento de fatura é achado por faturaEm, e a origem dele não é
+         cartão: recalcular zeraria o campo e a fatura voltaria a ficar aberta. */
+      if (l.tipo === 'transferencia') {
+        throw new Error('transferência não pode ser editada: apague e lance de novo');
+      }
+      // Mexer numa parcela só faria a soma do grupo divergir do total comprado.
+      if (l.parcelaGrupo
+          && ('valorCentavos' in campos || 'data' in campos || 'contaId' in campos)) {
+        throw new Error('numa parcela só dá para mudar descrição e categoria');
+      }
+
+      const novos = {};
+      if ('valorCentavos' in campos) {
+        const valor = campos.valorCentavos;
+        if (!Number.isInteger(valor) || valor <= 0) {
+          throw new Error('o valor precisa ser um inteiro de centavos maior que zero');
+        }
+        novos.valorCentavos = valor;
+      }
+      if ('categoria' in campos) novos.categoria = campos.categoria || 'outros';
+      if ('descricao' in campos) {
+        novos.descricao = (campos.descricao || '').trim() || 'sem descrição';
+      }
+      // Lançamento sem data não existe: aqui null não tem o que limpar.
+      if ('data' in campos) {
+        if (typeof campos.data !== 'string' || !DATA_ISO.test(campos.data)) {
+          throw new Error(`data inválida: ${campos.data}. Use AAAA-MM-DD`);
+        }
+        novos.data = campos.data;
+      }
+      if ('contaId' in campos) {
+        if (campos.contaId !== null && !obterConta(campos.contaId)) {
+          throw new Error(`conta ${campos.contaId} não existe`);
+        }
+        novos.contaId = campos.contaId;
+      }
+
+      // Data ou conta novas podem mudar a compra de fatura, ou tirá-la de todas.
+      if ('data' in campos || 'contaId' in campos) {
+        const conta = obterConta('contaId' in novos ? novos.contaId : l.contaId);
+        novos.faturaEm = conta && conta.tipo === 'cartao'
+          ? paraIso(R.vencimentoDaFatura(paraData(novos.data || l.data),
+            conta.diaFechamento, conta.diaVencimento))
+          : null;
+      }
+
+      Object.assign(l, novos);
+      salvar();
+      return l;
+    }
+
     /* ------------------------------------------------ contas fixas --- */
 
     /* Espelha o ORDER BY de app/db.py: por dia do mês, depois descrição. */
@@ -740,7 +799,7 @@
       recorrencias, criarRecorrencia, pausarRecorrencia, removerRecorrencia,
       materializarRecorrencias,
       // lançamentos
-      registrar, transferir, obterLancamento, apagarId, apagarUltimo, apagarGrupo,
+      registrar, transferir, obterLancamento, apagarId, apagarUltimo, apagarGrupo, editar,
       // consultas
       total, porCategoria, doIntervalo, categoriasMaisUsadas, ORDEM_PADRAO,
       // cartão

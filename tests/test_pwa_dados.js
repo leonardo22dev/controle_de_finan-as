@@ -1013,6 +1013,142 @@ function testarMaterializar() {
     doAparelho.estado().lancamentos.length === 1, erroCarga);
 }
 
+function testarEditar() {
+  grupo('corrigir lancamento');
+  const { D, cc, cartao } = cenario();   // cartao fecha 10 / vence 17
+
+  const [id] = D.registrar({ tipo: 'gasto', valorCentavos: 5000,
+    categoria: 'mercado', descricao: 'feira', data: '2026-03-05', contaId: cc });
+
+  // Campos simples.
+  D.editar(id, { valorCentavos: 7000, categoria: 'alimentacao', descricao: 'feira grande' });
+  let l = D.obterLancamento(id);
+  checar('muda valor', l.valorCentavos === 7000);
+  checar('muda categoria', l.categoria === 'alimentacao');
+  checar('muda descricao', l.descricao === 'feira grande');
+  checar('nao mexe no que nao foi passado', l.data === '2026-03-05');
+  checar('devolve o lancamento', D.editar(id, { descricao: 'z' }).descricao === 'z');
+
+  // Chave ausente vs chave com null: a divergencia do Python.
+  D.editar(id, {});
+  checar('objeto vazio nao mexe em nada', D.obterLancamento(id).contaId !== null);
+  D.editar(id, { contaId: null });
+  checar('contaId null limpa a conta', D.obterLancamento(id).contaId === null);
+  checar('limpar a conta zera a fatura', D.obterLancamento(id).faturaEm === null);
+
+  // Mudar para cartao calcula a fatura. Dia 5 < fechamento 10 -> fatura de marco.
+  D.editar(id, { contaId: cartao });
+  checar('conta vira cartao e ganha fatura',
+    D.obterLancamento(id).faturaEm === '2026-03-17', D.obterLancamento(id).faturaEm);
+
+  // Mudar a data dentro do cartao muda de fatura: 15 >= fechamento 10 -> abril.
+  D.editar(id, { data: '2026-03-15' });
+  checar('mudar a data recalcula a fatura',
+    D.obterLancamento(id).faturaEm === '2026-04-17', D.obterLancamento(id).faturaEm);
+
+  // Voltar para conta corrente zera a fatura.
+  D.editar(id, { contaId: cc });
+  checar('sair do cartao zera a fatura', D.obterLancamento(id).faturaEm === null);
+
+  // Foco de revisao 3: valor invalido e recusado, nao gravado.
+  for (const mau of [0, -1, 10.5, '100', null]) {
+    let erro = false;
+    try { D.editar(id, { valorCentavos: mau }); } catch (e) { erro = true; }
+    checar('recusa valor ' + JSON.stringify(mau), erro);
+  }
+  checar('valor recusado nao foi gravado', D.obterLancamento(id).valorCentavos === 7000);
+
+  let contaRuim = false;
+  try { D.editar(id, { contaId: 9999 }); } catch (e) { contaRuim = true; }
+  checar('recusa conta inexistente', contaRuim);
+  let semId = false;
+  try { D.editar(9999, { descricao: 'x' }); } catch (e) { semId = true; }
+  checar('recusa lancamento inexistente', semId);
+
+  // Recusa 1: transferencia e pagamento de fatura nao sao editaveis.
+  const t = D.transferir({ valorCentavos: 1000, origemId: cc, destinoId: cartao,
+    data: '2026-03-20' });
+  let recusouT = false;
+  try { D.editar(t, { descricao: 'outra coisa' }); } catch (e) { recusouT = true; }
+  checar('recusa editar transferencia', recusouT);
+
+  const { D: D2, cc: cc2, cartao: ct2 } = cenario();
+  D2.registrar({ tipo: 'gasto', valorCentavos: 20000, categoria: 'compras',
+    descricao: 'tenis', data: '2026-03-05', contaId: ct2 });
+  const fatura = D2.faturasEmAberto(ct2)[0].faturaEm;
+  const pag = D2.pagarFatura(ct2, cc2, fatura, '2026-04-17');
+  let recusouP = false;
+  try { D2.editar(pag, { valorCentavos: 100 }); } catch (e) { recusouP = true; }
+  checar('recusa editar pagamento de fatura', recusouP);
+  checar('a fatura continua paga', D2.faturaPaga(ct2, fatura) === true);
+
+  // Recusa 2: parcela so aceita descricao e categoria.
+  const parcelas = D.registrar({ tipo: 'gasto', valorCentavos: 120000,
+    categoria: 'compras', descricao: 'geladeira', data: '2026-03-05',
+    contaId: cartao, parcelas: 12 });
+  const p = parcelas[0];
+  D.editar(p, { descricao: 'geladeira nova', categoria: 'moradia' });
+  checar('parcela aceita descricao', D.obterLancamento(p).descricao === 'geladeira nova');
+  checar('parcela aceita categoria', D.obterLancamento(p).categoria === 'moradia');
+  for (const campo of [{ valorCentavos: 100 }, { data: '2026-04-05' }, { contaId: cc }]) {
+    let erro = false;
+    try { D.editar(p, campo); } catch (e) { erro = true; }
+    checar('parcela recusa ' + Object.keys(campo)[0], erro);
+  }
+  checar('a soma do parcelamento continua inteira',
+    soma(parcelas.map((x) => D.obterLancamento(x).valorCentavos)) === 120000);
+
+  // Persiste.
+  const arm = armazenamentoFalso();
+  const A = criarDados(arm);
+  const [um] = A.registrar({ tipo: 'gasto', valorCentavos: 100, categoria: 'outros',
+    descricao: 'antes', data: '2026-12-01' });
+  A.editar(um, { descricao: 'depois' });
+  checar('edicao sobrevive ao recarregar',
+    criarDados(arm).obterLancamento(um).descricao === 'depois');
+}
+
+/* O que o grupo acima nao consegue reprovar: cada caso aqui mira uma guarda. */
+function testarEditarGuardas() {
+  grupo('corrigir lancamento: guardas');
+  const { D, cc, cartao } = cenario();
+  const recusa = (id, campos) => {
+    try { D.editar(id, campos); return false; } catch (e) { return true; }
+  };
+
+  const [id] = D.registrar({ tipo: 'gasto', valorCentavos: 5000,
+    categoria: 'mercado', descricao: 'feira', data: '2026-03-05', contaId: cartao });
+  const antes = JSON.stringify(D.obterLancamento(id));
+
+  // Um campo bom junto de um ruim: nada pode ser gravado.
+  checar('recusa conjunto com conta ruim',
+    recusa(id, { valorCentavos: 9000, descricao: 'meio', contaId: 9999 }));
+  for (const data of [null, '', '05/03/2026']) {
+    checar('recusa data ' + JSON.stringify(data), recusa(id, { descricao: 'meio', data }));
+  }
+  checar('recusa nao deixa o lancamento pela metade',
+    JSON.stringify(D.obterLancamento(id)) === antes, JSON.stringify(D.obterLancamento(id)));
+
+  // Partindo do cartao, onde ha fatura para zerar.
+  D.editar(id, { contaId: null });
+  checar('tirar a conta de um gasto no cartao zera a fatura',
+    D.obterLancamento(id).faturaEm === null, D.obterLancamento(id).faturaEm);
+
+  D.editar(id, { categoria: null, descricao: null });
+  checar('null em categoria volta ao padrao', D.obterLancamento(id).categoria === 'outros');
+  checar('null em descricao volta ao padrao',
+    D.obterLancamento(id).descricao === 'sem descrição');
+
+  // Data e conta recalculariam a fatura do pagamento: so a recusa impede.
+  D.registrar({ tipo: 'gasto', valorCentavos: 20000, categoria: 'compras',
+    descricao: 'tenis', data: '2026-03-05', contaId: cartao });
+  const pag = D.pagarFatura(cartao, cc, '2026-03-17', '2026-03-17');
+  recusa(pag, { data: '2026-03-18' });
+  recusa(pag, { contaId: cc });
+  checar('mexer na data ou conta do pagamento nao desfaz a quitacao',
+    D.faturaPaga(cartao, '2026-03-17') === true);
+}
+
 // ---------------------------------------------------------------------------
 
 function main() {
@@ -1032,6 +1168,8 @@ function main() {
   testarPersistencia();
   testarRecorrenciasCrud();
   testarMaterializar();
+  testarEditar();
+  testarEditarGuardas();
 
   console.log('\n' + '='.repeat(60));
   if (falhas.length) {
