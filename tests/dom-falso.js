@@ -21,8 +21,9 @@ function escaparTexto(s) {
   return String(s)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/>/g, '&gt;');
+  // Aspas passam cruas, como no innerHTML de um nó de texto no navegador.
+  // Escapá-las aqui faria `escapar()` parecer seguro dentro de atributo.
 }
 
 /* ------------------------------------------------------------- elemento */
@@ -287,7 +288,9 @@ function lerAtributos(texto) {
     const valor = m[2] !== undefined ? m[2]
       : m[3] !== undefined ? m[3]
         : m[4] !== undefined ? m[4] : '';
-    attrs[m[1].toLowerCase()] = valor;
+    // O navegador decodifica as entidades do valor do atributo.
+    attrs[m[1].toLowerCase()] = valor.replace(/&(quot|lt|gt|amp);/g,
+      (_, e) => ({ quot: '"', lt: '<', gt: '>', amp: '&' }[e]));
   }
   return attrs;
 }

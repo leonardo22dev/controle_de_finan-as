@@ -1114,23 +1114,24 @@ function testarPausarERemover() {
     corpoDaFolha(a).querySelector('.btn-pausar-fixa') === null
     && !/retomar|reativar/i.test(corpo), corpo);
 
-  const abril = carregarApp({ hoje: '2026-04-10', armazenamento });
+  const abril = carregarApp({ hoje: '2026-04-10', armazenamento, confirmar });
   checar('pausada nao e lancada', abril.D.estado().lancamentos.length === 1,
     String(abril.D.estado().lancamentos.length));
 
   resposta = false;
-  corpoDaFolha(a).querySelector('.btn-remover-fixa').click();
-  checar('remover sem confirmar nao remove', a.D.recorrencias(true).length === 1);
+  abrirFixas(abril);
+  corpoDaFolha(abril).querySelector('.btn-remover-fixa').click();
+  checar('remover sem confirmar nao remove', abril.D.recorrencias(true).length === 1);
   checar('a confirmacao diz que os lancamentos ficam',
     /lançamentos[^.]*ficam/i.test(pergunta), pergunta);
   resposta = true;
-  corpoDaFolha(a).querySelector('.btn-remover-fixa').click();
-  checar('remover confirmado remove', a.D.recorrencias(true).length === 0);
-  checar('o lancamento criado fica', a.D.estado().lancamentos.length === 1);
+  corpoDaFolha(abril).querySelector('.btn-remover-fixa').click();
+  checar('remover confirmado remove', abril.D.recorrencias(true).length === 0);
+  checar('o lancamento criado fica', abril.D.estado().lancamentos.length === 1);
   checar('a folha e remontada sem a fixa',
-    !limpo(corpoDaFolha(a).innerHTML).includes('aluguel'));
+    !limpo(corpoDaFolha(abril).innerHTML).includes('aluguel'));
 
-  a.dom.clicar('apagar-tudo');
+  abril.dom.clicar('apagar-tudo');
   checar('"apagar tudo" avisa que as fixas tambem somem',
     /contas fixas/i.test(pergunta), pergunta);
 }
@@ -1144,19 +1145,28 @@ function testarFixaInutilizavel() {
       { ...base, id: 1, descricao: 'sem numeros', valorCentavos: 'abc' },
       { ...base, id: 2, descricao: 'dia torto', valorCentavos: 5000, diaDoMes: 40 },
       { id: 3, descricao: 'sem inicio', valorCentavos: 5000, diaDoMes: 5 },
+      // O saneamento não mexe no id: backup editado traz texto com aspas.
+      { ...base, id: 'x"y', descricao: 'id com aspas', valorCentavos: 'abc' },
     ] });
   abrirFixas(a);
   const corpo = limpo(corpoDaFolha(a).innerHTML);
-  checar('as tres aparecem', ['sem numeros', 'dia torto', 'sem inicio']
+  checar('as quatro aparecem', ['sem numeros', 'dia torto', 'sem inicio', 'id com aspas']
     .every((n) => corpo.includes(n)), corpo);
   checar('nada de NaN ou undefined', !/NaN|undefined|null|abc/.test(corpo), corpo);
   checar('valor ilegivel e dito', corpo.includes('valor inválido'), corpo);
   checar('dia ilegivel e dito', corpo.includes('dia inválido'), corpo);
-  checar('as tres avisam que nao estao sendo lancadas',
-    (corpo.match(/não está sendo lançada/g) || []).length === 3, corpo);
+  checar('as quatro avisam que nao estao sendo lancadas',
+    (corpo.match(/não está sendo lançada/g) || []).length === 4, corpo);
   checar('dia valido da terceira continua visivel', /dia 5\b/.test(corpo), corpo);
   corpoDaFolha(a).querySelector('.btn-remover-fixa').click();
-  checar('da para remover', a.D.recorrencias(true).length === 2);
+  checar('da para remover', a.D.recorrencias(true).length === 3);
+
+  const comAspas = corpoDaFolha(a).querySelectorAll('.btn-remover-fixa')
+    .find((b) => b.dataset.fixa === 'x"y');
+  checar('o botao leva o id com aspas inteiro', comAspas !== undefined);
+  if (comAspas) comAspas.click();
+  checar('e a fixa de id com aspas sai num clique',
+    a.D.obterRecorrencia('x"y') === undefined);
 }
 
 function testarMaterializarNaAbertura() {

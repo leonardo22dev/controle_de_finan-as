@@ -1140,6 +1140,10 @@ function salvarOrcamentos() {
   renderizar();
 }
 
+/* `escapar()` não serve dentro de atributo: o innerHTML de um texto deixa as
+   aspas passarem, e um id de backup com aspas cortaria o data-fixa. */
+const escaparAtributo = (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+
 /* Backup torto pode trazer valor ou dia que não são número: a fixa é guardada
    como veio e a materialização a pula. A lista precisa dizer isso, em vez de
    mostrar "NaN" ou deixar a pessoa achar que o aluguel está sendo lançado. */
@@ -1157,10 +1161,12 @@ function itemFixa(r) {
   if (!r.ativa) situacao = 'pausada';
   else if (!valorOk || !diaOk || !inicioOk) situacao = 'não está sendo lançada';
 
+  const id = escaparAtributo(r.id);
+
   // Sem botão de retomar, de propósito: retomar lançaria todos os meses em que
   // a fixa ficou parada, gastos que nunca aconteceram.
   const pausar = r.ativa
-    ? `<button class="btn-pausar-fixa" data-fixa="${r.id}">pausar</button>`
+    ? `<button class="btn-pausar-fixa" data-fixa="${id}">pausar</button>`
     : '';
 
   return `
@@ -1170,7 +1176,7 @@ function itemFixa(r) {
         ${situacao ? `<span class="conta-tipo fixa-detalhe">${situacao}</span>` : ''}
       </span>
       <span class="fixa-acoes">${pausar}
-        <button class="btn-remover-fixa" data-fixa="${r.id}">remover</button>
+        <button class="btn-remover-fixa" data-fixa="${id}">remover</button>
       </span>
     </div>`;
 }
@@ -1440,8 +1446,7 @@ document.addEventListener('DOMContentLoaded', () => {
       mexerNaFixa(e.target.dataset.fixa, false);
     } else if (e.target.classList.contains('btn-remover-fixa')) {
       mexerNaFixa(e.target.dataset.fixa, true);
-    }
-    else if (e.target.id === 'pagar-confirmar') {
+    } else if (e.target.id === 'pagar-confirmar') {
       confirmarPagamento(Number(e.target.dataset.cartao), e.target.dataset.fatura);
     } else if (e.target.classList.contains('btn-arquivar')) {
       const c = D.obterConta(e.target.dataset.conta);
