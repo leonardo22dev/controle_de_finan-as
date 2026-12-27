@@ -78,7 +78,7 @@ function testarMigracao() {
   const store = armazenamentoFalso({ [CHAVE]: JSON.stringify(antigo) });
   const D = criarDados(store);
 
-  checar('migra para a versão 2', D.estado().versao === 2, String(D.estado().versao));
+  checar('migra para a versão 3', D.estado().versao === 3, String(D.estado().versao));
   checar('não perde lançamento', D.estado().lancamentos.length === 2,
     String(D.estado().lancamentos.length));
   checar('soma preservada',
@@ -95,11 +95,11 @@ function testarMigracao() {
   const D2 = criarDados(store);
   checar('recarregar é idempotente', D2.estado().lancamentos.length === 2,
     String(D2.estado().lancamentos.length));
-  checar('continua na versão 2', D2.estado().versao === 2);
+  checar('continua na versão 3', D2.estado().versao === 3);
 
   // Armazenamento vazio começa limpo, na versão nova.
   const D3 = criarDados(armazenamentoFalso());
-  checar('aparelho novo começa na versão 2', D3.estado().versao === 2);
+  checar('aparelho novo começa na versão 3', D3.estado().versao === 3);
   checar('aparelho novo começa vazio', D3.estado().lancamentos.length === 0);
 
   // Lixo no armazenamento não pode derrubar o app. O console.error é o
@@ -109,6 +109,58 @@ function testarMigracao() {
   const D4 = criarDados(armazenamentoFalso({ [CHAVE]: '{isso nao e json' }));
   console.error = erroOriginal;
   checar('dado corrompido não quebra', D4.estado().lancamentos.length === 0);
+}
+
+function testarMigracaoV3() {
+  grupo('migracao v2 -> v3');
+
+  // Acervo v2 de verdade: tem contas e campos de fatura, nao tem recorrencias.
+  const v2 = {
+    versao: 2, contas: [], orcamentos: [],
+    lancamentos: [{ id: 1, tipo: 'gasto', valorCentavos: 5000, categoria: 'mercado',
+      descricao: 'feira', data: '2026-11-10', contaId: null, contaDestinoId: null,
+      faturaEm: null, parcelaGrupo: null, parcelaNum: null, parcelaTotal: null }],
+  };
+  const D = criarDados(armazenamentoFalso({ [CHAVE]: JSON.stringify(v2) }));
+  const e = D.estado();
+  checar('v2 vira v3', e.versao === 3, String(e.versao));
+  checar('ganha recorrencias vazio', Array.isArray(e.recorrencias) && e.recorrencias.length === 0);
+  checar('nao perde o lancamento', e.lancamentos.length === 1);
+  checar('lancamento antigo ganha recorrenciaId nulo', e.lancamentos[0].recorrenciaId === null);
+  checar('nao mexe no que ja existia', e.lancamentos[0].valorCentavos === 5000);
+
+  // Acervo v1 (sem contas) tem de atravessar as duas migracoes de uma vez.
+  const v1 = { lancamentos: [{ id: 1, tipo: 'gasto', valorCentavos: 100,
+    categoria: 'outros', descricao: 'x', data: '2026-01-01' }] };
+  const D1 = criarDados(armazenamentoFalso({ [CHAVE]: JSON.stringify(v1) }));
+  checar('v1 chega em v3', D1.estado().versao === 3);
+  checar('v1 ganha recorrencias', Array.isArray(D1.estado().recorrencias));
+  checar('v1 ganha recorrenciaId', D1.estado().lancamentos[0].recorrenciaId === null);
+
+  // Acervo ja em v3 nao e reescrito.
+  const v3 = { versao: 3, contas: [], orcamentos: [], recorrencias: [], lancamentos: [] };
+  const D3 = criarDados(armazenamentoFalso({ [CHAVE]: JSON.stringify(v3) }));
+  checar('v3 passa intacto', D3.estado().versao === 3);
+
+  // registrar() carrega o campo.
+  const D4 = criarDados(armazenamentoFalso());
+  const [idSem] = D4.registrar({ tipo: 'gasto', valorCentavos: 100,
+    categoria: 'outros', descricao: 'x', data: '2026-12-01' });
+  checar('registrar sem recorrencia grava null',
+    D4.obterLancamento(idSem).recorrenciaId === null);
+  const [idCom] = D4.registrar({ tipo: 'gasto', valorCentavos: 100,
+    categoria: 'outros', descricao: 'y', data: '2026-12-01', recorrenciaId: 7 });
+  checar('registrar com recorrencia grava o id',
+    D4.obterLancamento(idCom).recorrenciaId === 7);
+
+  // Transferencia tambem e lancamento: o v3 nao e remigrado, entao o campo
+  // tem de nascer junto.
+  const de = D4.criarConta({ nome: 'Origem', tipo: 'corrente' });
+  const para = D4.criarConta({ nome: 'Destino', tipo: 'poupanca' });
+  D4.transferir({ valorCentavos: 100, origemId: de, destinoId: para,
+    data: '2026-12-01' });
+  checar('transferir grava recorrenciaId nulo',
+    D4.estado().lancamentos.at(-1).recorrenciaId === null);
 }
 
 function testarContas() {
@@ -504,6 +556,7 @@ function main() {
   console.log('='.repeat(60));
 
   testarMigracao();
+  testarMigracaoV3();
   testarContas();
   testarCartaoEParcelas();
   testarSaldoETransferencia();

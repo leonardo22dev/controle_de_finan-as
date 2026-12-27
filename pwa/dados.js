@@ -13,7 +13,7 @@
 
   const CHAVE = 'financebot.dados.v1';   // a chave não muda: é onde os dados
                                          // dos aparelhos atuais já estão.
-  const VERSAO = 2;
+  const VERSAO = 3;
   const TIPOS_CONTA = ['corrente', 'dinheiro', 'poupanca', 'cartao'];
 
   /* Ordem em que as categorias aparecem na grade quando não há histórico para
@@ -47,20 +47,23 @@
     const ouvintes = { aoFalharSalvar: null };
 
     function vazio() {
-      return { versao: VERSAO, lancamentos: [], contas: [], orcamentos: [] };
+      return { versao: VERSAO, lancamentos: [], contas: [], orcamentos: [],
+        recorrencias: [] };
     }
 
-    /* Migração v1 -> v2: ganha `contas` e os campos de conta/fatura/parcela.
-       Sem isso, quem já usa o app perderia o histórico ao atualizar. */
+    /* Migração v1/v2 -> v3: a v2 trouxe `contas` e os campos de
+       conta/fatura/parcela; a v3, `recorrencias` e `recorrenciaId`. Sem isso,
+       quem já usa o app perderia o histórico ao atualizar. */
     function migrar(d) {
       if (!d || !Array.isArray(d.lancamentos)) return vazio();
       if (d.versao === VERSAO && Array.isArray(d.contas)
-          && Array.isArray(d.orcamentos)) return d;
+          && Array.isArray(d.orcamentos) && Array.isArray(d.recorrencias)) return d;
 
       return {
         versao: VERSAO,
         contas: Array.isArray(d.contas) ? d.contas : [],
         orcamentos: Array.isArray(d.orcamentos) ? d.orcamentos : [],
+        recorrencias: Array.isArray(d.recorrencias) ? d.recorrencias : [],
         lancamentos: d.lancamentos.map((l) => ({
           contaId: null,
           contaDestinoId: null,
@@ -68,6 +71,7 @@
           parcelaGrupo: null,
           parcelaNum: null,
           parcelaTotal: null,
+          recorrenciaId: null,
           ...l,                       // o que já existia vence o padrão acima
           contaId: l.contaId === undefined ? null : l.contaId,
         })),
@@ -239,6 +243,7 @@
           parcelaGrupo: grupo,
           parcelaNum: parcelas > 1 ? i + 1 : null,
           parcelaTotal: parcelas > 1 ? parcelas : null,
+          recorrenciaId: entrada.recorrenciaId ?? null,
           criadoEm: new Date().toISOString(),
         };
         dados.lancamentos.push(l);
@@ -278,6 +283,7 @@
         parcelaGrupo: null,
         parcelaNum: null,
         parcelaTotal: null,
+        recorrenciaId: null,
         criadoEm: new Date().toISOString(),
       };
       dados.lancamentos.push(l);
