@@ -1051,10 +1051,23 @@ function apagarTudo() {
 
 /* ------------------------------------------------- saúde do armazenamento */
 
-/* O navegador pode apagar o localStorage sozinho; persist() pede que não.
-   A API pode não existir (Safari antigo) ou rejeitar em vez de responder
-   false. Nos dois casos a resposta honesta é "não garantido", nunca um erro. */
+/* São duas proteções diferentes, e a folha não pode confundi-las. A
+   persistência impede a limpeza por falta de espaço. Contra o corte de 7 dias
+   do Safari ela não vale: ali só o app instalado na tela de início é isento.
+   A API pode não existir (Safari antigo) ou rejeitar em vez de responder. */
+async function jaPersistido() {
+  try {
+    return (await navigator.storage.persisted()) === true;
+  } catch (e) {
+    return false;
+  }
+}
+
+/* Só por toque da pessoa: no Firefox persist() abre um diálogo de permissão, e
+   a promessa fica pendente até alguém responder. Quem já tem não é perguntado
+   de novo. */
 async function pedirPersistencia() {
+  if (await jaPersistido()) return true;
   try {
     return (await navigator.storage.persist()) === true;
   } catch (e) {
@@ -1062,40 +1075,47 @@ async function pedirPersistencia() {
   }
 }
 
-/* `usado` e `cota` ficam null quando o navegador não informa: "não sei" e
-   "zero bytes" são coisas diferentes na tela. Um try para cada pergunta, para
-   a falha de uma não apagar a resposta da outra. */
+/* `tamanho` é o do acervo, no mesmo texto que o dados.js grava. O estimate() do
+   navegador não serve: não conta localStorage, que é onde tudo está. */
 async function saudeDoArmazenamento() {
-  const saude = { persistido: false, usado: null, cota: null };
-  try {
-    saude.persistido = (await navigator.storage.persisted()) === true;
-  } catch (e) { /* fica "não garantido" */ }
-  try {
-    const { usage, quota } = await navigator.storage.estimate();
-    if (Number.isFinite(usage)) saude.usado = usage;
-    if (Number.isFinite(quota)) saude.cota = quota;
-  } catch (e) { /* fica "não sei" */ }
-  return saude;
+  return {
+    persistido: await jaPersistido(),
+    tamanho: new Blob([JSON.stringify(D.estado())]).size,
+  };
 }
 
 function tamanhoLegivel(bytes) {
   const MB = 1024 * 1024;
   if (bytes < MB) return `${Math.ceil(bytes / 1024)} KB`;
-  const [valor, unidade] = bytes < 1024 * MB ? [bytes / MB, 'MB'] : [bytes / (1024 * MB), 'GB'];
-  return `${valor.toFixed(1).replace('.', ',')} ${unidade}`;
+  return `${(bytes / MB).toFixed(1).replace('.', ',')} MB`;
 }
 
-function textoDaSaude({ persistido, usado, cota }) {
+function textoDaSaude({ persistido, tamanho }, recusado) {
   let html = persistido
-    ? `<p class="form-dica"><strong>Garantido.</strong> O navegador aceitou não
-        apagar seus dados sozinho. Limpar os dados do site ainda apaga tudo.</p>`
-    : `<p class="form-dica"><strong>Não garantido.</strong> O navegador pode apagar
-        seus lançamentos sozinho. Guarde uma cópia: menu, Exportar dados.</p>`;
-  // Sem cota (ou cota zero) não há porcentagem que faça sentido: some a linha.
-  if (usado !== null && cota) {
-    const pct = (usado / cota) * 100;
-    html += `<p class="form-dica">Espaço usado: ${tamanhoLegivel(usado)} de
-      ${tamanhoLegivel(cota)} (${pct < 1 ? 'menos de 1%' : `${Math.round(pct)}%`})</p>`;
+    ? `<p class="form-dica"><strong>Protegido contra falta de espaço.</strong> O
+        navegador não apaga seus dados para liberar espaço. Limpar os dados do
+        site ainda apaga tudo.</p>`
+    : `<p class="form-dica"><strong>Sem proteção contra falta de espaço.</strong>
+        Se o aparelho ficar cheio, o navegador pode apagar seus lançamentos.</p>`;
+
+  html += jaInstalado()
+    ? `<p class="form-dica"><strong>App instalado.</strong> A regra do Safari de
+        apagar os dados após 7 dias sem uso não se aplica a ele.</p>`
+    : `<p class="form-dica"><strong>Aberto no navegador.</strong> No Safari, os
+        dados de um site somem após 7 dias sem uso, com ou sem a outra proteção.
+        Instalar o app na tela de início evita isso. Antes, exporte uma cópia
+        pelo menu: o app instalado pode começar vazio.</p>`;
+
+  html += `<p class="form-dica">Seus dados ocupam ${tamanhoLegivel(tamanho)} neste
+    aparelho.</p>`;
+
+  if (recusado) {
+    html += '<p class="form-dica" role="status">O navegador não concedeu a proteção.</p>';
+  }
+  // Sem a API o botão não faria nada: melhor não oferecer.
+  if (!persistido && navigator.storage && navigator.storage.persist) {
+    html += '<button class="btn-principal" id="proteger-dados" type="button">'
+      + 'Proteger meus dados neste aparelho</button>';
   }
   return html;
 }
@@ -1108,6 +1128,13 @@ async function abrirSaudeDoArmazenamento() {
     '<div id="saude-armazenamento"><p class="form-dica">Verificando…</p></div>');
   const alvo = $('#saude-armazenamento');
   alvo.innerHTML = textoDaSaude(await saudeDoArmazenamento());
+}
+
+async function protegerDados(botao) {
+  const alvo = $('#saude-armazenamento');
+  botao.disabled = true;   // um diálogo por vez
+  const concedido = await pedirPersistencia();
+  alvo.innerHTML = textoDaSaude(await saudeDoArmazenamento(), !concedido);
 }
 
 /* ------------------------------------------------------------ formulários */
@@ -1813,6 +1840,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (apagar) apagarPorId(apagar.dataset.id);
     else if (salvarBotao) salvarEdicao(salvarBotao.dataset.id);
     else if (e.target.id === 'conta-criar') salvarConta();
+    else if (e.target.id === 'proteger-dados') protegerDados(e.target);
     else if (e.target.id === 'orc-salvar') salvarOrcamentos();
     else if (e.target.id === 'fixa-criar') salvarFixa();
     else if (e.target.id === 'transf-confirmar') confirmarTransferencia();
@@ -1902,9 +1930,9 @@ document.addEventListener('DOMContentLoaded', () => {
       + '(quadrado com seta) e escolha "Adicionar à Tela de Início".'), 800);
   }
 
-  /* Sem await: a resposta só interessa à folha de saúde, que pergunta de novo
-     ao abrir. Esperar aqui atrasaria a carga. */
-  pedirPersistencia();
+  /* Na carga só se pergunta: persisted() nunca abre diálogo, e o pedido espera
+     um toque na folha de armazenamento. Sem await, para não atrasar a carga. */
+  jaPersistido();
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW:', e));

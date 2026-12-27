@@ -37,9 +37,9 @@ function relogio(hoje) {
 /* `armazenamento` repetido entre duas cargas é o mesmo aparelho reabrindo o
    app. `confirmar` recebe o texto do confirm() e devolve a resposta.
    `storage` é o navigator.storage de mentira; omitido, a API não existe —
-   como num Safari antigo. */
+   como num Safari antigo. `instalado` é o app aberto pela tela de início. */
 function carregarApp({ hoje, confirmar = () => true,
-  armazenamento = armazenamentoFalso(), storage } = {}) {
+  armazenamento = armazenamentoFalso(), storage, instalado = false } = {}) {
   const fonte = ['regras.js', 'dados.js', 'parser.js', 'icones.js']
     .map((a) => fs.readFileSync(path.join(PWA, a), 'utf8'))
     .join('\n;\n')
@@ -85,7 +85,7 @@ function carregarApp({ hoje, confirmar = () => true,
       (ouvintesJanela[tipo] = ouvintesJanela[tipo] || []).push(fn);
     },
     matchMedia: () => ({ matches: false }),
-    navigator: { userAgent: 'node', standalone: false },
+    navigator: { userAgent: 'node', standalone: instalado },
   };
   // Antes da carga: é na carga que o app pede a persistência.
   if (storage) janela.navigator.storage = storage;
@@ -2300,11 +2300,40 @@ async function testarPersistencia() {
   let r = await colher(semApi.pedirPersistencia());
   checar('sem Storage API persist devolve false', r === false, String(r));
 
-  const concede = storageFalso({ persist: true });
-  const a = carregarApp({ storage: concede });
-  checar('a carga pede persistencia uma vez',
-    concede.chamadas.join() === 'persist', concede.chamadas.join());
-  r = await colher(a.pedirPersistencia());
+  // Na carga só se pergunta: persist() abre diálogo no Firefox, e a primeira
+  // visita ainda não tem nada a proteger. `persisted: false` é o caso em que um
+  // pedido sairia; o assentar() pega também o pedido feito depois de um await.
+  const naCarga = storageFalso({ persisted: false, persist: true });
+  const c = carregarApp({ storage: naCarga });
+  await assentar();
+  checar('a carga pergunta e nao pede persistencia',
+    naCarga.chamadas.join() === 'persisted', naCarga.chamadas.join());
+
+  naCarga.chamadas.length = 0;
+  await folhaDeArmazenamento(c);
+  checar('abrir a folha nao pede persistencia',
+    naCarga.chamadas.length > 0 && !naCarga.chamadas.includes('persist'),
+    naCarga.chamadas.join());
+
+  naCarga.chamadas.length = 0;
+  c.dom.clicar('proteger-dados');
+  await assentar();
+  checar('tocar no botao pede persistencia uma vez',
+    naCarga.chamadas.filter((x) => x === 'persist').length === 1,
+    naCarga.chamadas.join());
+
+  const jaTem = storageFalso({ persisted: true, persist: false });
+  r = await colher(carregarApp({ storage: jaTem }).pedirPersistencia());
+  checar('quem ja e persistido nao pede de novo',
+    r === true && !jaTem.chamadas.includes('persist'), r + ' ' + jaTem.chamadas.join());
+
+  r = await colher(carregarApp({
+    storage: storageFalso({ persisted: new Error('x'), persist: true }),
+  }).pedirPersistencia());
+  checar('persisted que rejeita nao impede o pedido', r === true, String(r));
+
+  r = await colher(carregarApp({ storage: storageFalso({ persist: true }) })
+    .pedirPersistencia());
   checar('persist concedido devolve true', r === true, String(r));
 
   r = await colher(carregarApp({ storage: storageFalso({ persist: false }) })
@@ -2318,90 +2347,113 @@ async function testarPersistencia() {
 
   // Promessa que nunca resolve: se a carga esperasse por ela, os ouvintes
   // registrados depois não existiriam e o menu não abriria.
-  const lento = carregarApp({ storage: { persist: () => new Promise(() => {}) } });
+  const lento = carregarApp({ storage: { persisted: () => new Promise(() => {}) } });
   lento.dom.clicar('menu-btn');
-  checar('persist pendente nao segura a carga', lento.dom.porId('menu').hidden === false);
+  checar('pergunta pendente nao segura a carga', lento.dom.porId('menu').hidden === false);
 }
 
 async function testarSaudeDoArmazenamento() {
   grupo('saude do armazenamento');
-  const GB = 1024 * 1024 * 1024;
-  const ler = async (storage) => {
-    const s = await colher(carregarApp({ storage }).saudeDoArmazenamento());
-    return { s, visto: JSON.stringify(s) };
+  /* Acento de propósito: em bytes dá mais que em caracteres, e o tamanho
+     precisa ser o primeiro. Grande o bastante para não arredondar em 1 KB. */
+  const encher = (a) => {
+    const conta = a.D.criarConta({ nome: 'Nubank', tipo: 'corrente' });
+    for (let i = 0; i < 20; i++) {
+      a.D.registrar({ tipo: 'gasto', valorCentavos: 100, categoria: 'lazer',
+        descricao: 'ção'.repeat(100), data: a.isoHoje(), contaId: conta });
+    }
+    return a;
   };
+  const gravado = (guarda) => Buffer.byteLength(guarda.getItem('financebot.dados.v1'));
 
-  let { s, visto } = await ler(undefined);
-  checar('sem Storage API a saude diz nao persistido e nao sabe o espaco',
-    s.persistido === false && s.usado === null && s.cota === null, visto);
+  let guarda = armazenamentoFalso();
+  let s = await colher(encher(carregarApp({ armazenamento: guarda }))
+    .saudeDoArmazenamento());
+  checar('sem Storage API a saude diz nao persistido e mede o acervo assim mesmo',
+    s.persistido === false && s.tamanho === gravado(guarda), JSON.stringify(s));
 
-  ({ s, visto } = await ler(storageFalso({
-    persisted: true, estimate: { usage: 2048, quota: GB },
-  })));
-  checar('com a API a saude repassa persistido, usado e cota',
-    s.persistido === true && s.usado === 2048 && s.cota === GB, visto);
+  s = await colher(carregarApp({ storage: storageFalso({ persisted: true }) })
+    .saudeDoArmazenamento());
+  checar('com a API a saude repassa persistido', s.persistido === true, JSON.stringify(s));
 
-  ({ s, visto } = await ler(storageFalso({ persisted: false, estimate: {} })));
-  checar('estimate sem os campos vira null, nao zero nem undefined',
-    s.usado === null && s.cota === null, visto);
-
-  ({ s, visto } = await ler(storageFalso({
-    persisted: new Error('x'), estimate: { usage: 2048, quota: GB },
-  })));
-  checar('persisted que rejeita nao leva o espaco junto',
-    s.persistido === false && s.usado === 2048 && s.cota === GB, visto);
-
-  ({ s, visto } = await ler(storageFalso({
-    persisted: true, estimate: new Error('x'),
-  })));
-  checar('estimate que rejeita nao leva a garantia junto',
-    s.persistido === true && s.usado === null && s.cota === null, visto);
+  s = await colher(carregarApp({ storage: storageFalso({ persisted: new Error('x') }) })
+    .saudeDoArmazenamento());
+  checar('persisted que rejeita vira nao persistido', s.persistido === false,
+    JSON.stringify(s));
 
   grupo('folha de armazenamento');
-  const abrir = (respostas) => folhaDeArmazenamento(carregarApp(
-    respostas ? { storage: storageFalso(respostas) } : {}));
+  const abrir = async (respostas, opcoes = {}) => {
+    const a = carregarApp({ ...opcoes,
+      ...(respostas ? { storage: storageFalso(respostas) } : {}) });
+    const texto = await folhaDeArmazenamento(a);
+    return { a, texto };
+  };
 
-  const a = carregarApp({ storage: storageFalso({
-    persisted: true, estimate: { usage: 2048, quota: GB },
-  }) });
-  let texto = await folhaDeArmazenamento(a);
+  let { a, texto } = await abrir({ persisted: true, persist: true });
   checar('o item do menu abre a folha e fecha o menu',
     a.dom.porId('folha-form').hidden === false && a.dom.porId('menu').hidden === true);
-  checar('persistido a folha diz que esta garantido', /^Garantido/.test(texto), texto);
-  checar('com cota conhecida a folha mostra o espaco',
-    texto.includes('2 KB de 1,0 GB (menos de 1%)'), texto);
+  checar('persistido a folha diz do que protege: falta de espaco',
+    texto.startsWith('Protegido contra falta de espaço.'), texto);
+  checar('persistido nao oferece o botao de proteger',
+    texto !== '' && a.dom.porId('proteger-dados') === null);
+  checar('persistido no navegador ainda avisa dos 7 dias e manda exportar antes',
+    /Aberto no navegador\..*7 dias.*Instalar.*exporte uma cópia/.test(texto), texto);
+  const persistido = texto;
 
-  texto = await abrir({ persisted: false, estimate: { usage: GB / 4, quota: GB } });
+  ({ a, texto } = await abrir({ persisted: false, persist: false }));
   checar('nao persistido a folha diz que o navegador pode apagar',
-    /^Não garantido.*pode apagar/.test(texto), texto);
-  checar('a porcentagem e a do espaco usado',
-    texto.includes('256,0 MB de 1,0 GB (25%)'), texto);
+    /^Sem proteção contra falta de espaço\..*pode apagar/.test(texto), texto);
+  checar('nao persistido oferece o botao de proteger',
+    a.dom.porId('proteger-dados') !== null);
+  const semProtecao = texto;
 
-  texto = await abrir(null);
-  checar('sem Storage API a folha abre e diz nao garantido',
-    /^Não garantido/.test(texto) && !texto.includes('Espaço'), texto);
+  a.dom.clicar('proteger-dados');
+  await assentar();
+  texto = limpo(a.dom.porId('saude-armazenamento').innerHTML);
+  checar('pedido recusado aparece na folha', /não concedeu/.test(texto), texto);
 
-  // usage 0 junto: 0/0 é o que dá NaN; com usage > 0 daria Infinity.
-  texto = await abrir({ persisted: false, estimate: { usage: 0, quota: 0 } });
-  checar('cota zero nao vira NaN na tela',
-    /garantido/.test(texto) && !/NaN/.test(texto), texto);
+  // O navegador concede: a folha passa a mostrar a proteção sem reabrir.
+  let concedido = false;
+  a = carregarApp({ storage: {
+    persisted: async () => concedido,
+    persist: async () => { concedido = true; return true; },
+  } });
+  await folhaDeArmazenamento(a);
+  a.dom.clicar('proteger-dados');
+  await assentar();
+  texto = limpo(a.dom.porId('saude-armazenamento').innerHTML);
+  checar('pedido concedido atualiza a folha',
+    texto.startsWith('Protegido') && !/não concedeu/.test(texto), texto);
 
-  texto = await abrir({ persisted: false, estimate: { usage: 2048, quota: 0 } });
-  checar('cota zero omite a linha de espaco',
-    /garantido/.test(texto) && !/Espaço|%|Infinity/.test(texto), texto);
+  ({ a, texto } = await abrir(null));
+  checar('sem Storage API a folha abre sem botao que nao faria nada',
+    texto.startsWith('Sem proteção') && a.dom.porId('proteger-dados') === null, texto);
 
-  texto = await abrir({ persisted: false, estimate: { usage: 2048 } });
-  checar('cota desconhecida omite a linha de espaco',
-    /garantido/.test(texto) && !texto.includes('Espaço'), texto);
+  const instalado = (await abrir({ persisted: false }, { instalado: true })).texto;
+  checar('instalado a folha diz que a regra dos 7 dias nao se aplica',
+    /App instalado\..*7 dias.*não se aplica/.test(instalado)
+    && !/Aberto no navegador/.test(instalado), instalado);
 
-  texto = await abrir({ persisted: false, estimate: { quota: GB } });
-  checar('uso desconhecido omite a linha de espaco',
-    /garantido/.test(texto) && !texto.includes('Espaço'), texto);
+  const todos = [persistido, semProtecao, instalado];
+  checar('a folha nunca diz garantido sem ressalva',
+    todos.every((t) => t !== '' && !/garantid/i.test(t)), JSON.stringify(todos));
+
+  // O número é o do acervo. O estimate() ignora localStorage e não entra.
+  guarda = armazenamentoFalso();
+  const api = storageFalso({ persisted: false,
+    estimate: { usage: 999 * 1024 * 1024, quota: 2048 * 1024 * 1024 } });
+  a = encher(carregarApp({ armazenamento: guarda, storage: api }));
+  texto = await folhaDeArmazenamento(a);
+  const kb = Math.ceil(gravado(guarda) / 1024);
+  checar('a folha mostra o tamanho do acervo',
+    kb > 1 && texto.includes(`ocupam ${kb} KB neste aparelho`), kb + ' | ' + texto);
+  checar('a folha nao usa o estimate do navegador',
+    !api.chamadas.includes('estimate') && !/MB|%/.test(texto), texto);
 
   // O navegador demora e a pessoa já foi para outra folha.
   let soltar;
   const b = carregarApp({ storage: {
-    persisted: () => new Promise((r) => { soltar = r; }),
+    persisted: () => new Promise((r2) => { soltar = r2; }),
   } });
   b.dom.clicar('menu-btn');
   b.dom.clicar('armazenamento');
