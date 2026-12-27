@@ -597,6 +597,16 @@ function testarRecorrenciasCrud() {
   // Ordem: dia do mes, depois descricao.
   checar('ordena por dia do mes', D.recorrencias().map((x) => x.diaDoMes).join() === '1,5');
 
+  // Mesmo dia: desempata pela descricao. Inseridas ao contrario de proposito.
+  const E = criarDados(armazenamentoFalso());
+  for (const descricao of ['internet', 'agua']) {
+    E.criarRecorrencia({ valorCentavos: 100, categoria: 'moradia', descricao,
+      diaDoMes: 10, inicioEm: '2026-12-10' });
+  }
+  checar('mesmo dia ordena por descricao',
+    E.recorrencias().map((x) => x.descricao).join() === 'agua,internet',
+    E.recorrencias().map((x) => x.descricao).join());
+
   // Valor precisa ser centavo inteiro positivo, como em registrar().
   for (const mau of [0, -1, 10.5, '100']) {
     let erro = false;
@@ -634,6 +644,9 @@ function testarRecorrenciasCrud() {
   const [lanc] = D.registrar({ tipo: 'gasto', valorCentavos: 150000,
     categoria: 'moradia', descricao: 'aluguel', data: '2026-12-05',
     contaId: cc, recorrenciaId: id });
+  // Um contador so para tudo: id repetido faz obterLancamento achar outra coisa.
+  checar('ids de conta, fixas e lancamento nao colidem',
+    new Set([cc, id, id2, lanc]).size === 4, [cc, id, id2, lanc].join());
   checar('remover devolve true', D.removerRecorrencia(id) === true);
   checar('a fixa sumiu', D.recorrencias(true).every((x) => x.id !== id));
   checar('o lancamento ficou', D.obterLancamento(lanc) !== undefined);
@@ -643,9 +656,18 @@ function testarRecorrenciasCrud() {
   // Persiste: outra instancia sobre a mesma chave enxerga a fixa.
   const arm = armazenamentoFalso();
   const A = criarDados(arm);
-  A.criarRecorrencia({ valorCentavos: 100, categoria: 'outros', descricao: 'p',
+  const idA = A.criarRecorrencia({ valorCentavos: 100, categoria: 'outros', descricao: 'p',
     diaDoMes: 9, inicioEm: '2026-12-09' });
   checar('fixa sobrevive ao recarregar', criarDados(arm).recorrencias().length === 1);
+
+  // Pausa, retomada e remocao tambem: fixa que volta sozinha lanca em dobro.
+  const gravadas = () => criarDados(arm).recorrencias(true);
+  A.pausarRecorrencia(idA);
+  checar('pausa sobrevive ao recarregar', gravadas()[0].ativa === false);
+  A.pausarRecorrencia(idA, true);
+  checar('retomada sobrevive ao recarregar', gravadas()[0].ativa === true);
+  A.removerRecorrencia(idA);
+  checar('remocao sobrevive ao recarregar', gravadas().length === 0);
 }
 
 // ---------------------------------------------------------------------------
