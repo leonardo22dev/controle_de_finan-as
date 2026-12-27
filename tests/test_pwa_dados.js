@@ -1123,9 +1123,14 @@ function testarEditarGuardas() {
   // Um campo bom junto de um ruim: nada pode ser gravado.
   checar('recusa conjunto com conta ruim',
     recusa(id, { valorCentavos: 9000, descricao: 'meio', contaId: 9999 }));
+  // Um lancamento novo por caso: um null gravado por engano faria o proximo
+  // estourar por outro motivo, e ele passaria sem a guarda.
   for (const data of [null, '', '05/03/2026']) {
-    checar('recusa data ' + JSON.stringify(data), recusa(id, { descricao: 'meio', data }));
+    const [novo] = D.registrar({ tipo: 'gasto', valorCentavos: 100,
+      categoria: 'outros', data: '2026-03-05', contaId: cartao });
+    checar('recusa data ' + JSON.stringify(data), recusa(novo, { data }));
   }
+  recusa(id, { descricao: 'meio', data: null });
   checar('recusa nao deixa o lancamento pela metade',
     JSON.stringify(D.obterLancamento(id)) === antes, JSON.stringify(D.obterLancamento(id)));
 
@@ -1149,6 +1154,57 @@ function testarEditarGuardas() {
     D.faturaPaga(cartao, '2026-03-17') === true);
 }
 
+/* Fatura quitada: o que muda o total ou o ciclo dela fica travado. */
+function testarEditarFaturaPaga() {
+  grupo('corrigir lancamento: fatura paga');
+  const { D, cc, cartao } = cenario();
+  const recusa = (id, campos) => {
+    try { D.editar(id, campos); return false; } catch (e) { return true; }
+  };
+  const gastar = (data, contaId) => D.registrar({ tipo: 'gasto', valorCentavos: 10000,
+    categoria: 'compras', descricao: 'tenis', data, contaId })[0];
+  const novaPaga = () => gastar('2026-03-05', cartao);
+
+  const valor = novaPaga();
+  const data = novaPaga();
+  const conta = novaPaga();
+  const texto = novaPaga();
+  D.pagarFatura(cartao, cc, '2026-03-17', '2026-03-17');
+  const total = () => D.totalFatura(cartao, '2026-03-17');
+
+  checar('fatura paga: recusa aumentar o valor', recusa(valor, { valorCentavos: 90000 }));
+  checar('fatura paga: o total nao muda', total() === 40000, total());
+  checar('fatura paga: recusa mudar a data', recusa(data, { data: '2026-03-15' }));
+  checar('fatura paga: recusa tirar do cartao', recusa(conta, { contaId: cc }));
+  checar('fatura paga: aceita descricao e categoria',
+    !recusa(texto, { descricao: 'tenis azul', categoria: 'lazer' })
+    && D.obterLancamento(texto).descricao === 'tenis azul');
+
+  // Entrar numa fatura quitada a deixaria "paga" sem o dinheiro ter saido.
+  const deFora = gastar('2026-03-05', cc);
+  const deAbril = gastar('2026-03-15', cartao);
+  const antes = total();
+  checar('recusa trazer gasto de outra conta para fatura paga',
+    recusa(deFora, { descricao: 'meio', contaId: cartao }));
+  checar('recusa mudar a data para dentro de fatura paga',
+    recusa(deAbril, { data: '2026-03-05' }));
+  checar('nada entrou na fatura paga', total() === antes, total());
+  checar('a recusa nao grava a descricao',
+    D.obterLancamento(deFora).descricao === 'tenis');
+
+  // Receita no cartao nao soma na fatura, entao nao ha o que travar.
+  const [estorno] = D.registrar({ tipo: 'receita', valorCentavos: 500,
+    categoria: 'outros', data: '2026-03-05', contaId: cartao });
+  checar('receita no ciclo pago continua editavel',
+    !recusa(estorno, { valorCentavos: 700 }));
+
+  // Transferencia comum tem faturaEm null, igual ao gasto fora do cartao.
+  D.transferir({ valorCentavos: 100, origemId: cartao, destinoId: cc,
+    data: '2026-03-20' });
+  checar('transferencia sem fatura nao trava gasto da conta',
+    !recusa(deFora, { valorCentavos: 200 }));
+}
+
 // ---------------------------------------------------------------------------
 
 function main() {
@@ -1170,6 +1226,7 @@ function main() {
   testarMaterializar();
   testarEditar();
   testarEditarGuardas();
+  testarEditarFaturaPaga();
 
   console.log('\n' + '='.repeat(60));
   if (falhas.length) {

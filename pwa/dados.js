@@ -369,9 +369,17 @@
         throw new Error('transferência não pode ser editada: apague e lance de novo');
       }
       // Mexer numa parcela só faria a soma do grupo divergir do total comprado.
-      if (l.parcelaGrupo
-          && ('valorCentavos' in campos || 'data' in campos || 'contaId' in campos)) {
+      const mexeNaFatura = 'valorCentavos' in campos || 'data' in campos
+        || 'contaId' in campos;
+      if (l.parcelaGrupo && mexeNaFatura) {
         throw new Error('numa parcela só dá para mudar descrição e categoria');
+      }
+      /* faturaPaga() não olha o valor: mudar uma compra já quitada deixaria a
+         fatura "paga" com outro total. O `l.faturaEm` é necessário porque
+         transferência comum também tem faturaEm null. */
+      if (l.tipo === 'gasto' && l.faturaEm && faturaPaga(l.contaId, l.faturaEm)
+          && mexeNaFatura) {
+        throw new Error('a fatura já foi paga: só dá para mudar descrição e categoria');
       }
 
       const novos = {};
@@ -407,6 +415,11 @@
           ? paraIso(R.vencimentoDaFatura(paraData(novos.data || l.data),
             conta.diaFechamento, conta.diaVencimento))
           : null;
+        // Nem entrar: a compra ficaria dada como paga sem o dinheiro ter saído.
+        if (l.tipo === 'gasto' && novos.faturaEm
+            && faturaPaga(conta.id, novos.faturaEm)) {
+          throw new Error(`a fatura de ${novos.faturaEm} já foi paga`);
+        }
       }
 
       Object.assign(l, novos);
