@@ -17,13 +17,6 @@ const ROTULOS = {
   rendimentos: 'Rendimentos', outros: 'Outros',
 };
 
-const ICONES = {
-  alimentacao: '🍽️', mercado: '🛒', transporte: '🚗', moradia: '🏠',
-  saude: '💊', educacao: '📚', lazer: '🎬', compras: '🛍️',
-  servicos: '✂️', assinaturas: '📺', outros: '📦',
-  salario: '💼', freelance: '💻', vendas: '🏷️', rendimentos: '📈',
-};
-
 /* Remove acentos comparando pelo código do caractere.
    Evita escrever o intervalo de marcas combinantes no fonte — literal quebra
    se o arquivo for salvo noutro encoding, e escape fica ilegível. */
@@ -372,5 +365,5 @@ window.Parser = {
   detectarPeriodo, dividirLancamentos, paraNumero, semAcento,
   detectarParcelas, detectarConta,
   PALAVRAS_GASTO, PALAVRAS_RECEITA, CATEGORIAS_GASTO, CATEGORIAS_RECEITA,
-  ROTULOS, ICONES,
+  ROTULOS,
 };

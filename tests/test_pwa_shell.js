@@ -817,9 +817,12 @@ function testarCromo() {
   const emojiNoJs = (app.match(/\p{Extended_Pictographic}/gu) || []);
   checar('app.js sem emoji', emojiNoJs.length === 0,
     JSON.stringify(emojiNoJs.slice(0, 8)));
-  // Ícone desenhado como texto, ou `content:` num pseudo-elemento, também é
-  // interface. O parser.js fica de fora: o Parser.ICONES é texto do bot.
-  for (const [nome, fonte] of [['icones.js', ler('icones.js')], ['styles.css', css]]) {
+  /* Ícone desenhado como texto, ou `content:` num pseudo-elemento, também é
+     interface. O parser.js entrou nesta varredura: a isenção dizia que o
+     `Parser.ICONES` era "texto do bot", e isso nunca se sustentou — o bot é
+     Python e não lê JS. O mapa não tinha consumidor nenhum. */
+  for (const [nome, fonte] of [['icones.js', ler('icones.js')],
+    ['parser.js', ler('parser.js')], ['styles.css', css]]) {
     const achados = fonte.match(/\p{Extended_Pictographic}/gu) || [];
     checar(`${nome} sem emoji`, achados.length === 0,
       JSON.stringify(achados.slice(0, 8)));
