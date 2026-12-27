@@ -340,9 +340,22 @@ function itemLancamento(l) {
 function renderRecentes() {
   const [i, f] = intervaloVisivel();
   const itens = doIntervalo(i, f).slice(0, 5);
-  $('#recentes-conteudo').innerHTML = itens.length
-    ? itens.map(itemLancamento).join('')
-    : '<div class="vazio">Nada lançado ainda.<br>Toque no + para começar.</div>';
+  if (itens.length) {
+    $('#recentes-conteudo').innerHTML = itens.map(itemLancamento).join('');
+    return;
+  }
+  /* A oferta de importar é ADITIVA: o convite de começar do zero continua
+     sendo a ação principal, porque todo mundo instala com o acervo vazio na
+     primeira vez — e ali "restaure o backup" sugeriria que está faltando
+     alguma coisa. Dois portões: só no app instalado, que é onde a instalação
+     pode ter deixado o `localStorage` para trás, e só com o acervo INTEIRO
+     vazio, porque num mês vazio de quem já tem lançamento a oferta mentiria. */
+  const oferta = jaInstalado() && !temLancamentos()
+    ? '<button class="btn-secundario" id="importar-backup" type="button">'
+      + 'Já usava pelo navegador? Importar backup</button>'
+    : '';
+  $('#recentes-conteudo').innerHTML =
+    `<div class="vazio">Nada lançado ainda.<br>Toque no + para começar.${oferta}</div>`;
 }
 
 function renderTransacoes() {
@@ -1155,6 +1168,20 @@ function renderAvisoArmazenamento() {
   $('#aviso-armazenamento').hidden = !deveAvisarArmazenamento();
 }
 
+/* A mesma frase nos dois caminhos de instalação, porque descreve o mesmo
+   arquivo que acabou de cair na pasta de downloads.
+
+   Ela NÃO diz que a instalação aconteceu: no Android a pessoa ainda vai
+   responder ao prompt nativo, e pode recusar. E não diz que o app instalado
+   começa vazio sempre — no Chrome e no Edge do computador ele divide o
+   armazenamento com a aba e começa cheio. Quem começa vazio é o iPhone e o
+   "Adicionar à Dock" do Safari, e é por isso que a frase fala em "há aparelho
+   em que": errar para o lado de exportar é inofensivo, errar para o outro
+   custa o histórico inteiro. */
+const AVISO_DO_BACKUP = 'Baixei uma cópia dos seus dados primeiro: há aparelho '
+  + 'em que o app instalado não leva os dados junto. Se ele abrir vazio, use '
+  + 'Importar dados no menu e escolha esse arquivo.';
+
 /* O toque na barra é também o gesto que pede a persistência: a folha do menu
    quase ninguém abre. O prompt() vem primeiro, sem await antes, porque só vale
    enquanto o toque é recente — e persisted() já seria uma espera. */
@@ -1162,10 +1189,17 @@ function agirNoAviso() {
   if (promptInstalar) {
     instalarApp();
   } else {
+    /* Sem `beforeinstallprompt` a instalação acontece fora do nosso código
+       (Compartilhar → Adicionar à Tela de Início), então pedir a instrução é o
+       último momento em que ele roda: o backup sai junto, com o mesmo portão
+       do instalarApp(). Mandar "exporte uma cópia pelo menu", como dizia
+       antes, seria mandar fazer à mão o que o app acabou de fazer. */
+    const comDados = temLancamentos();
+    if (comDados) exportar();
     $('#aviso-armazenamento-como').textContent = (ehIOS()
       ? 'Toque em Compartilhar (o quadrado com seta) e escolha "Adicionar à Tela de Início".'
       : 'No menu do navegador, procure "Instalar app" ou "Adicionar à Tela de Início".')
-      + ' Antes, exporte uma cópia pelo menu: o app instalado pode começar vazio.';
+      + (comDados ? ' ' + AVISO_DO_BACKUP : '');
   }
   pedirPersistencia();
 }
@@ -1789,10 +1823,25 @@ const ehIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
 const jaInstalado = () => window.matchMedia('(display-mode: standalone)').matches
   || window.navigator.standalone === true;
 
+/* O backup mora AQUI, e não no ouvinte do #instalar, porque as duas entradas
+   do caminho Android — o botão do topo e a ação da barra de aviso — passam por
+   esta função.
+
+   Exportar vem antes do prompt e sem nenhum await no meio: o `prompt()` só vale
+   enquanto o gesto da pessoa é recente, e uma espera aqui gastaria o gesto e
+   faria o Chrome recusar o pedido. É por isso que `exportar()` é síncrono, e é
+   por isso que precisa continuar sendo. */
 async function instalarApp() {
   const pedido = promptInstalar;
   if (!pedido) return;
   promptInstalar = null;   // cada evento só serve uma vez
+  if (temLancamentos()) {
+    exportar();
+    /* A barra está à vista sempre que chegamos aqui com dados: ela só se
+       esconde no app instalado, e no app instalado não há
+       `beforeinstallprompt` para o `pedido` acima existir. */
+    $('#aviso-armazenamento-como').textContent = AVISO_DO_BACKUP;
+  }
   pedido.prompt();
   await pedido.userChoice;
   $('#instalar').hidden = true;
@@ -1951,6 +2000,12 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#arquivo').addEventListener('change', (e) => {
     if (e.target.files[0]) importar(e.target.files[0]);
     e.target.value = '';
+  });
+  /* A oferta da tela vazia abre o MESMO seletor do menu: importar é um caminho
+     só. Delegado, e não preso no botão, porque a tela vazia é reescrita a cada
+     redesenho — um ouvinte por render vazaria um a cada mês navegado. */
+  document.querySelector('main').addEventListener('click', (e) => {
+    if (e.target.closest('#importar-backup')) $('#arquivo').click();
   });
   $('#apagar-tudo').addEventListener('click', () => { apagarTudo(); $('#menu').hidden = true; });
   $('#armazenamento').addEventListener('click', () => {

@@ -897,10 +897,13 @@ function testarCromo() {
   checar('cache na versão v10 ou acima', /gastos-v([1-9]\d+)'/.test(sw));
   checar('cache na versão v12 ou acima',
     /gastos-v(1[2-9]|[2-9]\d|\d{3,})'/.test(sw), sw.match(/gastos-v\d+/));
-  // O conserto do atributo cru mudou app.js: sem subir o cache, o aparelho
-  // continua servindo o JS que manda o gasto para a conta do vizinho.
-  checar('cache na versão v14 ou acima',
-    /gastos-v(1[4-9]|[2-9]\d|\d{3,})'/.test(sw), sw.match(/gastos-v\d+/));
+  /* O conserto do atributo cru mudou app.js (v14), e a transferência guiada
+     mudou de novo (v15). Sem subir o cache o aparelho continua servindo o JS
+     velho: antes o que mandava o gasto para a conta do vizinho, agora o que
+     deixa instalar sem baixar o backup — e é na instalação que o
+     `localStorage` fica para trás. */
+  checar('cache na versão v15 ou acima',
+    /gastos-v(1[5-9]|[2-9]\d|\d{3,})'/.test(sw), sw.match(/gastos-v\d+/));
 
   /* O piso de toque do botão de transferir é checado no laço tabelado de
      testarAchadosDaRevisao, junto com os outros alvos novos. Aqui fica só o que

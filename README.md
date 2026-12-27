@@ -89,7 +89,7 @@ node tests\test_pwa_fluxo.js   # fluxo real: toque e frase -> lançamento
 node tests\test_icones.js      # moldura dos ícones, traços colados, categoria sem ícone
 ```
 
-São **1901 checagens** no total — 382 em Python, 1519 em JS. Todas rodam offline,
+São **1977 checagens** no total — 382 em Python, 1595 em JS. Todas rodam offline,
 sem chave de API.
 
 `test_pwa_fluxo.js` carrega o `app.js` e o `index.html` **de verdade** num DOM
@@ -385,9 +385,9 @@ Cloudflare Pages, Netlify e Vercel funcionam igual, com o mesmo custo: zero.
 ### Instalar no celular
 
 - **Android/Chrome:** aparece um botão de instalar (seta para baixo) no cabeçalho, ou *menu → Instalar app*.
-- **iPhone/Safari:** *Compartilhar → Adicionar à Tela de Início*. O app avisa
-  isso sozinho ao detectar iOS. (Não funciona pelo Chrome no iPhone — tem que
-  ser o Safari.)
+- **iPhone/Safari:** *Compartilhar → Adicionar à Tela de Início*. Depois do
+  primeiro lançamento o app mostra uma barra que explica esse caminho e baixa o
+  backup junto. (Não funciona pelo Chrome no iPhone — tem que ser o Safari.)
 
 ### O preço de não ter servidor
 
@@ -396,9 +396,18 @@ Cloudflare Pages, Netlify e Vercel funcionam igual, com o mesmo custo: zero.
 | ✅ | Custo zero, offline, privado — nada sai do aparelho |
 | ⚠️ | Os dados vivem **só naquele aparelho**. Não sincroniza com o bot do WhatsApp nem com outro celular |
 | ⚠️ | Limpar os dados do navegador apaga tudo — use *menu → Exportar* de vez em quando |
+| ⚠️ | **No Safari, 7 dias sem abrir o site apagam tudo sozinho.** É regra do WebKit, e nenhuma permissão isenta: só o app instalado na tela de início fica de fora |
+| ⚠️ | **Instalar na tela de início não leva o `localStorage` junto** no iPhone — o app instalado abre vazio, com os dados ainda na aba |
 
 O menu (⋯) tem exportar/importar JSON, que é o backup manual e também o jeito
 de levar os dados para outro aparelho.
+
+Nas duas últimas é o navegador que apaga sozinho, sem ninguém pedir — e são as
+duas que o app trata por conta própria: tocar em instalar com lançamentos na mão
+**baixa o backup antes** e diz onde usá-lo, e o app instalado, se abrir vazio,
+oferece importar na própria tela vazia. A barra de aviso que puxa esse caminho
+só aparece depois do primeiro lançamento — antes disso não há o que perder. O
+*menu → Armazenamento* mostra em qual das duas situações o aparelho está.
 
 ### As duas metades: mesma regra, dados separados
 

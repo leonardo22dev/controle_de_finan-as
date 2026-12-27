@@ -2558,8 +2558,11 @@ async function testarAvisoDeArmazenamento() {
   checar('no iPhone a acao explica o Compartilhar na mesma regiao',
     a.dom.porId('aviso-armazenamento-como') === como
     && /Compartilhar.*Tela de Início/.test(como.textContent), como.textContent);
-  checar('e manda exportar antes, porque o app instalado pode comecar vazio',
-    /exporte uma cópia/.test(como.textContent), como.textContent);
+  /* A Tarefa 3 trocou "exporte uma cópia pelo menu" pelo backup já baixado:
+     mandar fazer à mão o que o app acabou de fazer é instrução errada. */
+  checar('e a copia ja vem baixada, em vez de mandar exportar a mao',
+    /cópia dos seus dados/.test(como.textContent)
+    && !/exporte uma cópia/.test(como.textContent), como.textContent);
 
   /* No Android o navegador entrega o pedido de instalação. */
   api = storageFalso({ persisted: false, persist: true });
@@ -2571,8 +2574,11 @@ async function testarAvisoDeArmazenamento() {
   // Sem assentar(): o prompt() só vale dentro do próprio toque.
   checar('com pedido de instalacao a acao chama o prompt dentro do toque',
     prompts === 1, String(prompts));
-  checar('e nao mostra instrucao junto do prompt',
-    a.dom.porId('aviso-armazenamento-como').textContent === '',
+  /* A região não fica mais vazia — a Tarefa 3 escreve ali o aviso do backup —,
+     mas o caminho MANUAL continua fora: mandar procurar "Instalar app" no menu
+     enquanto o próprio navegador pergunta é dar duas instruções que brigam. */
+  checar('e nao manda instalar a mao junto do prompt nativo',
+    !/menu do navegador|Compartilhar/.test(a.dom.porId('aviso-armazenamento-como').textContent),
     a.dom.porId('aviso-armazenamento-como').textContent);
   await assentar();
   checar('o mesmo toque pede persistencia', pediu() === 1, api.chamadas.join());
@@ -2588,6 +2594,129 @@ async function testarAvisoDeArmazenamento() {
   a = carregarApp({ userAgent: 'iPhone', temporizador: (fn) => fn() });
   checar('no iPhone a carga nao abre alert de instalacao',
     a.avisos.length === 0, a.avisos.join());
+}
+
+/* O arquivo só deixa o app por `URL.createObjectURL` (o `exportar()` do
+   app.js): espiar ali é espiar o download DE VERDADE. Um espião posto em
+   `exportar()` provaria só que o teste chamou o teste. O original volta mesmo
+   se algo estourar no meio, senão os grupos seguintes rodariam com o espião. */
+async function comEspiaoDeDownload(corpo) {
+  const original = globalThis.URL.createObjectURL;
+  const baixados = [];
+  globalThis.URL.createObjectURL = (blob) => { baixados.push(blob); return 'blob:teste'; };
+  try {
+    return await corpo(baixados);
+  } finally {
+    globalThis.URL.createObjectURL = original;
+  }
+}
+
+/* Arma o caminho Android/Chromium: quem entrega o pedido de instalação é o
+   navegador, e sem ele só existe o caminho manual. `aoPrompt` roda DENTRO do
+   prompt nativo — é assim que se vê o que já havia acontecido antes dele. */
+function armarPedidoDeInstalacao(a, aoPrompt = () => {}) {
+  a.disparar('beforeinstallprompt', {
+    preventDefault() {},
+    prompt() { aoPrompt(); },
+    userChoice: Promise.resolve({ outcome: 'dismissed' }),
+  });
+}
+
+async function testarTransferenciaGuiada() {
+  grupo('transferencia guiada ao instalar');
+  await comEspiaoDeDownload(async (baixados) => {
+    /* Caminho Android/Chromium: o prompt nativo existe. */
+    let a = carregarApp({ armazenamento: aparelhoComDado() });
+    let antesDoPrompt = -1;
+    armarPedidoDeInstalacao(a, () => { antesDoPrompt = baixados.length; });
+    a.dom.clicar('instalar');
+    checar('instalar com dados na mao baixa o backup antes',
+      antesDoPrompt === 1, String(antesDoPrompt));
+    const mensagem = a.dom.porId('aviso-armazenamento-como').textContent;
+    checar('e explica que o aparelho nao leva os dados junto',
+      /não leva os dados|nao leva os dados/i.test(mensagem), mensagem);
+    checar('e diz onde usar o arquivo que acabou de baixar',
+      /Importar dados/.test(mensagem), mensagem);
+    await assentar();
+
+    baixados.length = 0;
+    a = carregarApp();
+    armarPedidoDeInstalacao(a);
+    a.dom.clicar('instalar');
+    checar('instalar sem dado nenhum nao baixa backup',
+      baixados.length === 0, String(baixados.length));
+    checar('e nem explica backup a quem nao tem o que salvar',
+      a.dom.porId('aviso-armazenamento-como').textContent === '',
+      a.dom.porId('aviso-armazenamento-como').textContent);
+    await assentar();
+
+    /* A barra é a OUTRA entrada do mesmo caminho. Se o backup morasse no
+       ouvinte do #instalar, aqui não baixaria nada. */
+    baixados.length = 0;
+    a = carregarApp({ armazenamento: aparelhoComDado() });
+    armarPedidoDeInstalacao(a);
+    a.dom.clicar('aviso-armazenamento-acao');
+    checar('a barra baixa o backup tambem, pela mesma instalarApp',
+      baixados.length === 1, String(baixados.length));
+    await assentar();
+
+    /* Caminho iPhone/Safari: não há `beforeinstallprompt`, a instalação
+       acontece fora do nosso código, e pedir a instrução é o último momento em
+       que ele roda. */
+    baixados.length = 0;
+    a = carregarApp({ armazenamento: aparelhoComDado(), userAgent: 'iPhone' });
+    a.dom.clicar('aviso-armazenamento-acao');
+    const como = a.dom.porId('aviso-armazenamento-como').textContent;
+    checar('iphone com dados baixa o backup ao pedir a instrucao',
+      baixados.length === 1, String(baixados.length));
+    checar('e a instrucao do iphone continua aparecendo',
+      /Adicionar à Tela de Início/.test(como), como);
+    checar('e a instrucao diz onde usar a copia baixada',
+      /cópia dos seus dados/.test(como) && /Importar dados/.test(como), como);
+    await assentar();
+
+    baixados.length = 0;
+    a = carregarApp({ userAgent: 'iPhone' });
+    a.dom.clicar('aviso-armazenamento-acao');
+    checar('iphone sem dado nenhum nao baixa backup',
+      baixados.length === 0, String(baixados.length));
+    await assentar();
+  });
+}
+
+function testarTelaVaziaDoAppInstalado() {
+  grupo('tela vazia do app instalado');
+  /* Quem recebe o innerHTML é o `#recentes-conteudo`; o `.vazio` lá dentro é nó
+     montado pelo analisador, e ler o innerHTML dele não devolveria os filhos. */
+  const vazio = (a) => a.dom.porId('recentes-conteudo');
+
+  let a = carregarApp({ instalado: true });
+  checar('app instalado e vazio oferece importar backup',
+    /Já usava pelo navegador/i.test(vazio(a).innerHTML), vazio(a).innerHTML);
+  checar('e mantem o convite de comecar do zero',
+    /Toque no \+ para começar/.test(vazio(a).innerHTML), vazio(a).innerHTML);
+
+  /* Na aba o acervo não foi para lugar nenhum: oferecer restauro ali sugeriria
+     uma perda que não houve. */
+  a = carregarApp();
+  checar('no navegador a tela vazia nao oferece importar',
+    !/Já usava pelo navegador/i.test(vazio(a).innerHTML), vazio(a).innerHTML);
+
+  /* Mês vazio de quem já tem acervo não é app vazio — o portão é o acervo
+     inteiro, não o mês à vista. */
+  a = carregarApp({ hoje: '2026-05-20', armazenamento: aparelhoComDado(), instalado: true });
+  checar('app instalado COM dados mostra a tela vazia normal do mes',
+    !/Já usava pelo navegador/i.test(vazio(a).innerHTML)
+    && /Toque no \+ para começar/.test(vazio(a).innerHTML), vazio(a).innerHTML);
+
+  /* A oferta precisa abrir o MESMO seletor de arquivo do menu, senão é um botão
+     bonito que não importa nada. */
+  a = carregarApp({ instalado: true });
+  let aberturas = 0;
+  a.dom.porId('arquivo').addEventListener('click', () => { aberturas++; });
+  a.dom.clicar('importar-backup');
+  checar('tocar na oferta abre o seletor de arquivo',
+    aberturas === 1, String(aberturas));
 }
 
 async function main() {
@@ -2645,6 +2774,8 @@ async function main() {
   await testarPersistencia();
   await testarSaudeDoArmazenamento();
   await testarAvisoDeArmazenamento();
+  await testarTransferenciaGuiada();
+  testarTelaVaziaDoAppInstalado();
 
   console.log('\n' + '='.repeat(60));
   if (falhas.length) {
