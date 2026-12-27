@@ -189,6 +189,255 @@ function testarMigracaoV3() {
     D4.estado().lancamentos.at(-1).recorrenciaId === null);
 }
 
+/* Saneamento de contas, lancamentos e orcamentos — a mesma porta unica que as
+   fixas ja tinham. Backup editado a mao, truncado ou vindo de outra versao
+   chega por `carregar()` (o que ja esta no aparelho) e por `substituir()` (o
+   botao Importar). Sem saneamento, um `null` em `lancamentos` ZERA o acervo na
+   carga de um v1/v2, e num v3 atravessa ate o armazenamento e mata o app na
+   abertura seguinte. */
+function testarSaneamentoDoAcervo() {
+  grupo('saneamento de contas, lancamentos e orcamentos');
+
+  const bom = { id: 1, tipo: 'gasto', valorCentavos: 5000, categoria: 'mercado',
+    descricao: 'feira', data: '2026-12-01', contaId: 5, contaDestinoId: null,
+    faturaEm: null, parcelaGrupo: null, parcelaNum: null, parcelaTotal: null,
+    recorrenciaId: null };
+  const conta = { id: 5, nome: 'Nubank', tipo: 'corrente',
+    saldoInicialCentavos: 100000, diaFechamento: null, diaVencimento: null,
+    limiteCentavos: null, arquivada: false };
+
+  /* As duas portas. A da carga engole a excecao e cai em vazio(), entao e la
+     que a perda total acontece; a da importacao grava antes de desenhar. */
+  function pelaCarga(acervo) {
+    const silencio = console.error;
+    console.error = () => {};
+    try { return criarDados(armazenamentoFalso({ [CHAVE]: JSON.stringify(acervo) })); }
+    finally { console.error = silencio; }
+  }
+  function pelaImportacao(acervo) {
+    const D = criarDados(armazenamentoFalso());
+    D.substituir(JSON.parse(JSON.stringify(acervo)));
+    return D;
+  }
+  /* Mede o que a tela inicial mede. Devolve o texto do estouro em vez de
+     deixar subir: assim a falha sai nomeada, e nao como pilha. */
+  const soma = (D) => {
+    try { return D.total('gasto', '2026-12-01', '2026-12-31'); }
+    catch (e) { return `ESTOUROU: ${e.message}`; }
+  };
+  const nomes = (D) => {
+    try { return D.contas().map((c) => c.nome).join(); }
+    catch (e) { return `ESTOUROU: ${e.message}`; }
+  };
+  const saldo = (D, id) => {
+    try { return D.saldoConta(id); }
+    catch (e) { return `ESTOUROU: ${e.message}`; }
+  };
+  const orcs = (D) => {
+    try { return D.orcamentos(); }
+    catch (e) { return [`ESTOUROU: ${e.message}`]; }
+  };
+
+  // Um null em cada array, nas duas formas de acervo e nas duas portas.
+  for (const [forma, acervo] of [
+    ['v2', { versao: 2, lancamentos: [null, bom], contas: [null, conta],
+      orcamentos: [null, { categoria: 'mercado', limiteCentavos: 20000 }] }],
+    ['v3', { versao: 3, lancamentos: [null, bom], contas: [null, conta],
+      orcamentos: [null, { categoria: 'mercado', limiteCentavos: 20000 }],
+      recorrencias: [] }],
+  ]) {
+    for (const [porta, abrir] of [['na carga', pelaCarga], ['na importacao', pelaImportacao]]) {
+      const D = abrir(acervo);
+      checar(`${forma} ${porta}: o lancamento bom sobrevive`,
+        D.estado().lancamentos.length === 1
+        && D.estado().lancamentos[0].valorCentavos === 5000,
+        JSON.stringify(D.estado().lancamentos));
+      checar(`${forma} ${porta}: a soma do mes sai certa`, soma(D) === 5000,
+        String(soma(D)));
+      checar(`${forma} ${porta}: a conta boa sobrevive`, nomes(D) === 'Nubank',
+        nomes(D));
+      checar(`${forma} ${porta}: o saldo da conta sai certo`,
+        saldo(D, 5) === 95000, String(saldo(D, 5)));
+      checar(`${forma} ${porta}: o orcamento bom sobrevive`,
+        orcs(D).length === 1 && orcs(D)[0].categoria === 'mercado',
+        JSON.stringify(orcs(D)));
+    }
+  }
+
+  // O que o app exporta e o que ele importa: nada de null no armazenamento.
+  const disco = armazenamentoFalso();
+  const limpo = criarDados(disco);
+  limpo.substituir({ versao: 3, recorrencias: [], orcamentos: [null],
+    lancamentos: [null, bom], contas: [null, conta] });
+  const gravado = JSON.parse(disco._bruto()[CHAVE]);
+  checar('nada de null chega ao armazenamento',
+    !gravado.lancamentos.includes(null) && !gravado.contas.includes(null)
+    && !gravado.orcamentos.includes(null),
+    JSON.stringify(gravado).slice(0, 120));
+
+  /* Conta sem nome: o comparador de contas() chama localeCompare, e qual dos
+     dois lados vem primeiro depende da ORDEM no array — pane latente. A sem
+     nome vai por ULTIMO, que e a posicao em que ela estoura hoje. */
+  const semNome = pelaImportacao({ versao: 3, lancamentos: [], orcamentos: [],
+    recorrencias: [],
+    contas: [{ ...conta, id: 6, nome: 'B' }, { ...conta, id: 7, nome: 'C' },
+      { ...conta, id: 8, nome: undefined }] });
+  checar('conta sem nome nao derruba a lista', nomes(semNome).split(',').length === 3,
+    nomes(semNome));
+  checar('e ganha um nome legivel, nunca "undefined"',
+    !/undefined/.test(nomes(semNome)), nomes(semNome));
+
+  // Conta sem saldo inicial: brl(undefined) imprime "R$ NaN,NaN" na tela inicial.
+  const semSaldo = pelaImportacao({ versao: 3, lancamentos: [], orcamentos: [],
+    recorrencias: [], contas: [{ id: 9, nome: 'A', tipo: 'corrente' }] });
+  checar('conta sem saldo inicial vale zero',
+    semSaldo.saldoConta(9) === 0, String(semSaldo.saldoConta(9)));
+  const saldoTexto = pelaImportacao({ versao: 3, lancamentos: [], orcamentos: [],
+    recorrencias: [], contas: [{ id: 9, nome: 'A', tipo: 'corrente',
+      saldoInicialCentavos: '100000' }] });
+  checar('saldo so de digitos vira numero',
+    saldoTexto.saldoConta(9) === 100000, String(saldoTexto.saldoConta(9)));
+  const saldoTorto = pelaImportacao({ versao: 3, lancamentos: [], orcamentos: [],
+    recorrencias: [], contas: [{ id: 9, nome: 'A', tipo: 'corrente',
+      saldoInicialCentavos: 'abc' }] });
+  checar('saldo ilegivel vale zero em vez de NaN',
+    saldoTorto.saldoConta(9) === 0, String(saldoTorto.saldoConta(9)));
+
+  /* Conta sem tipo: o mesmo comparador tambem chama localeCompare em `tipo`.
+     O padrao e corrente de proposito — cartao arrastaria regra de fatura. */
+  const semTipo = pelaImportacao({ versao: 3, lancamentos: [], orcamentos: [],
+    recorrencias: [], contas: [{ id: 9, nome: 'A', tipo: 'poupanca' },
+      { id: 10, nome: 'B' }] });
+  checar('conta sem tipo nao derruba a lista', nomes(semTipo) === 'B,A',
+    nomes(semTipo));
+  checar('e o tipo vira corrente, nunca cartao',
+    semTipo.estado().contas[1].tipo === 'corrente',
+    JSON.stringify(semTipo.estado().contas.map((c) => c.tipo)));
+
+  /* Conta com id vazio: `<option value="">` e byte a byte igual a opcao
+     "sem conta", entao a fixa sairia sem conta e sem aviso. Virando null, as
+     guardas que o app ja tem a recusam em voz alta. */
+  const idVazio = pelaImportacao({ versao: 3, lancamentos: [], orcamentos: [],
+    recorrencias: [], contas: [{ ...conta, id: '' }] });
+  checar('id vazio vira null, que o app ja sabe recusar',
+    idVazio.estado().contas[0].id === null,
+    JSON.stringify(idVazio.estado().contas[0].id));
+  // Id presente e aproveitavel nunca e trocado: e por ele que tudo se acha.
+  const idTorto = pelaImportacao({ versao: 3, lancamentos: [], orcamentos: [],
+    recorrencias: [], contas: [{ ...conta, id: 'a"b' }] });
+  checar('id torto mas utilizavel fica como veio',
+    idTorto.estado().contas[0].id === 'a"b',
+    String(idTorto.estado().contas[0].id));
+
+  /* Lancamento: os campos que as somas e as ordenacoes tocam. Valor que nao e
+     inteiro vale zero porque um NaN numa reduce envenena o mes inteiro — o
+     registro nao some, so para de contar como dinheiro. */
+  const valores = pelaImportacao({ versao: 3, contas: [], orcamentos: [],
+    recorrencias: [],
+    lancamentos: [{ ...bom, id: 1, contaId: null, valorCentavos: '5000' },
+      { ...bom, id: 2, contaId: null, valorCentavos: 'abc' },
+      { ...bom, id: 3, contaId: null, valorCentavos: undefined }] });
+  checar('valor so de digitos vira numero e conta', soma(valores) === 5000,
+    String(soma(valores)));
+  checar('valor ilegivel nao envenena o mes',
+    typeof soma(valores) === 'number', String(soma(valores)));
+  checar('e nenhum lancamento e descartado',
+    valores.estado().lancamentos.length === 3,
+    String(valores.estado().lancamentos.length));
+
+  // Lancamento sem data: fica guardado e fora de todo periodo. Inventar uma
+  // data poria dinheiro num mes a que ele nao pertence.
+  const semData = pelaImportacao({ versao: 3, contas: [], orcamentos: [],
+    recorrencias: [], lancamentos: [{ ...bom, contaId: null, data: undefined }] });
+  checar('lancamento sem data fica guardado',
+    semData.estado().lancamentos.length === 1);
+  checar('e nao aparece em periodo nenhum',
+    semData.doIntervalo('1900-01-01', '2999-12-31').length === 0,
+    JSON.stringify(semData.doIntervalo('1900-01-01', '2999-12-31')));
+
+  // Sem tipo, a linha apareceria na lista e sumiria do total: dois numeros
+  // discordando na mesma tela.
+  const semTipoLanc = pelaImportacao({ versao: 3, contas: [], orcamentos: [],
+    recorrencias: [], lancamentos: [{ ...bom, contaId: null, tipo: undefined }] });
+  checar('lancamento sem tipo conta como gasto',
+    soma(semTipoLanc) === 5000, String(soma(semTipoLanc)));
+  // E o tipo que existe nunca e trocado.
+  const transf = pelaImportacao({ versao: 3, orcamentos: [], recorrencias: [],
+    contas: [conta, { ...conta, id: 6, nome: 'Outra' }],
+    lancamentos: [{ ...bom, tipo: 'transferencia', contaDestinoId: 6 }] });
+  checar('transferencia continua transferencia',
+    transf.estado().lancamentos[0].tipo === 'transferencia'
+    && soma(transf) === 0, JSON.stringify(transf.estado().lancamentos[0].tipo));
+
+  /* Lancamento sem id: dois deles respondem ao mesmo String(undefined), entao
+     o toque numa linha apagaria a outra — o defeito que proximoId() existe
+     para impedir. */
+  const semIds = pelaImportacao({ versao: 3, contas: [], orcamentos: [],
+    recorrencias: [],
+    lancamentos: [{ ...bom, contaId: null, id: undefined, descricao: 'primeiro' },
+      { ...bom, contaId: null, id: undefined, descricao: 'segundo' },
+      { ...bom, contaId: null, id: null, descricao: 'terceiro' },
+      { ...bom, contaId: null, id: '', descricao: 'quarto' }] });
+  const ids = semIds.estado().lancamentos.map((l) => l.id);
+  checar('lancamento sem id ganha um',
+    ids.every((x) => Number.isInteger(x) && x > 0), JSON.stringify(ids));
+  checar('e os ids sao distintos entre si', new Set(ids).size === 4,
+    JSON.stringify(ids));
+  // Sem id proprio, o toque numa linha abriria (e apagaria) a outra.
+  const porToque = ids.map((x) => (semIds.obterLancamento(x) || {}).descricao);
+  checar('cada linha responde por si no toque',
+    porToque.join() === 'primeiro,segundo,terceiro,quarto',
+    JSON.stringify(porToque));
+  // Id ja existente nao e remexido: e a unica alca da linha.
+  const idComAspas = pelaImportacao({ versao: 3, contas: [], orcamentos: [],
+    recorrencias: [], lancamentos: [{ ...bom, contaId: null, id: 'x"y' }] });
+  checar('id de lancamento que serve fica como veio',
+    idComAspas.estado().lancamentos[0].id === 'x"y',
+    String(idComAspas.estado().lancamentos[0].id));
+
+  /* Categoria e descricao ausentes apareceriam como "undefined" na lista e
+     numa linha propria do grafico de categorias. */
+  const semNomes = pelaImportacao({ versao: 3, contas: [], orcamentos: [],
+    recorrencias: [], lancamentos: [{ ...bom, contaId: null,
+      categoria: undefined, descricao: undefined }] });
+  checar('lancamento sem categoria cai em outros',
+    semNomes.porCategoria('gasto', '2026-12-01', '2026-12-31')
+      .map((x) => x.categoria).join() === 'outros',
+    JSON.stringify(semNomes.porCategoria('gasto', '2026-12-01', '2026-12-31')));
+  checar('e sem descricao ganha um texto legivel',
+    semNomes.estado().lancamentos[0].descricao === 'sem descrição',
+    String(semNomes.estado().lancamentos[0].descricao));
+
+  // Orcamento torto: orcamentos() tambem ordena por localeCompare.
+  const orc = pelaImportacao({ versao: 3, contas: [], lancamentos: [],
+    recorrencias: [],
+    orcamentos: [{ categoria: 'mercado', limiteCentavos: '20000' },
+      { limiteCentavos: 100 }] });
+  checar('orcamento sem categoria nao derruba a lista',
+    orcs(orc).length === 2, JSON.stringify(orcs(orc)));
+  checar('e o limite so de digitos vira numero',
+    orcs(orc).some((o) => o.limiteCentavos === 20000), JSON.stringify(orcs(orc)));
+  const situacao = (D) => {
+    try { return D.situacaoOrcamento('2026-12-01', '2026-12-31'); }
+    catch (e) { return [`ESTOUROU: ${e.message}`]; }
+  };
+  checar('a situacao do orcamento sai sem estourar',
+    situacao(orc).length === 2 && situacao(orc).every((x) => x.categoria),
+    JSON.stringify(situacao(orc)));
+
+  /* Nada que seja registro e descartado: so o que nem objeto e, porque nao ha
+     o que guardar. */
+  const lixo = pelaImportacao({ versao: 3, recorrencias: [],
+    lancamentos: [7, 'x', [], null, { ...bom, contaId: null }],
+    contas: [7, 'x', [], null, conta],
+    orcamentos: [7, 'x', [], null, { categoria: 'mercado', limiteCentavos: 100 }] });
+  checar('o que nem objeto e sai dos tres arrays',
+    lixo.estado().lancamentos.length === 1 && lixo.estado().contas.length === 1
+    && lixo.estado().orcamentos.length === 1,
+    JSON.stringify([lixo.estado().lancamentos.length, lixo.estado().contas.length,
+      lixo.estado().orcamentos.length]));
+}
+
 function testarContas() {
   grupo('contas');
   const { D, cc, cartao } = cenario();
@@ -1214,6 +1463,7 @@ function main() {
 
   testarMigracao();
   testarMigracaoV3();
+  testarSaneamentoDoAcervo();
   testarContas();
   testarCartaoEParcelas();
   testarSaldoETransferencia();

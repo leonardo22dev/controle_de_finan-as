@@ -53,6 +53,20 @@ function carregarApp({ hoje, confirmar = () => true,
     + ' Icones };';
 
   const dom = criarDomFalso();
+  /* O que o app mostrou em alert(). O caminho da importação avisa por aí, e
+     "Arquivo inválido" com o acervo já gravado é o defeito que mais importa
+     flagrar aqui. */
+  const avisos = [];
+
+  /* FileReader de mentira: o de verdade é assíncrono, mas aqui a leitura
+     resolve na hora para o teste poder afirmar logo depois do clique. O
+     arquivo é `{ texto }`, só o que importar() usa. */
+  class LeitorFalso {
+    readAsText(arquivo) {
+      this.result = arquivo.texto;
+      if (this.onload) this.onload({ target: this });
+    }
+  }
 
   /* Monta o index.html DE VERDADE na árvore, e só então dispara o
      DOMContentLoaded. Sem isso os ouvintes do app nunca seriam registrados e
@@ -74,15 +88,15 @@ function carregarApp({ hoje, confirmar = () => true,
 
   // eslint-disable-next-line no-new-func
   const api = new Function('window', 'document', 'navigator', 'alert', 'confirm',
-    'localStorage', 'setTimeout', 'Date', fonte)(
-    janela, dom.document, janela.navigator, () => {}, confirmar,
-    janela.localStorage, () => {}, hoje ? relogio(hoje) : Date,
+    'localStorage', 'setTimeout', 'Date', 'FileReader', fonte)(
+    janela, dom.document, janela.navigator, (m) => avisos.push(String(m)), confirmar,
+    janela.localStorage, () => {}, hoje ? relogio(hoje) : Date, LeitorFalso,
   );
 
   // Dispara o DOMContentLoaded, que é onde o app registra tudo.
   dom.raiz.dispatchEvent('DOMContentLoaded');
 
-  return { ...api, dom, janela };
+  return { ...api, dom, janela, avisos };
 }
 
 let passou = 0;
@@ -1246,6 +1260,70 @@ function testarMaterializarNaAbertura() {
     String(c.D.estado().lancamentos.length));
 }
 
+/* Importar um backup torto pelo caminho de verdade: o ouvinte de `#arquivo`,
+   que chama importar(), que grava com substituir() e SÓ DEPOIS desenha. Se o
+   desenho estoura, o acervo ruim já está no armazenamento e a pessoa fica com
+   o app morto a cada abertura — por isso o teste reabre o app no fim. */
+function testarImportarBackupTorto() {
+  grupo('importar backup com registro nulo');
+
+  const bom = { id: 1, tipo: 'gasto', valorCentavos: 5000, categoria: 'mercado',
+    descricao: 'feira', data: '2026-12-01', contaId: 5, contaDestinoId: null,
+    faturaEm: null, parcelaGrupo: null, parcelaNum: null, parcelaTotal: null,
+    recorrenciaId: null };
+  const conta = { id: 5, nome: 'Nubank', tipo: 'corrente',
+    saldoInicialCentavos: 100000, diaFechamento: null, diaVencimento: null,
+    limiteCentavos: null, arquivada: false };
+
+  /* Abrir o app pode estourar antes de qualquer ouvinte ser registrado: devolve
+     o erro em vez de deixar subir, para a falha sair nomeada. */
+  function abrir(armazenamento) {
+    try { return carregarApp({ hoje: '2026-12-20', armazenamento }); }
+    catch (e) { return { erro: e.message }; }
+  }
+  const naTela = (a, id) => (a.erro ? `ESTOUROU: ${a.erro}`
+    : limpo(a.dom.porId(id).innerHTML));
+
+  for (const [forma, acervo] of [
+    ['v2', { versao: 2, lancamentos: [null, bom], contas: [null, conta],
+      orcamentos: [null] }],
+    ['v3', { versao: 3, lancamentos: [null, bom], contas: [null, conta],
+      orcamentos: [null], recorrencias: [null] }],
+  ]) {
+    const armazenamento = armazenamentoFalso();
+    const a = abrir(armazenamento);
+
+    // O caminho que o dedo percorre: menu, Importar, arquivo escolhido.
+    a.dom.clicar('menu-btn');
+    a.dom.clicar('importar');
+    const campo = a.dom.porId('arquivo');
+    campo.files = [{ texto: JSON.stringify(acervo) }];
+    campo.dispatchEvent('change');
+
+    checar(`${forma}: a importacao nao reclama de arquivo invalido`,
+      a.avisos.length === 0, a.avisos.join(' | '));
+    checar(`${forma}: o lancamento bom aparece na tela`,
+      naTela(a, 'recentes-conteudo').includes('feira'),
+      naTela(a, 'recentes-conteudo').slice(0, 120));
+    checar(`${forma}: a conta boa aparece na tela`,
+      naTela(a, 'contas-conteudo').includes('Nubank'),
+      naTela(a, 'contas-conteudo').slice(0, 120));
+    checar(`${forma}: nada de NaN nem undefined na tela`,
+      !/NaN|undefined/.test(naTela(a, 'contas-conteudo')
+        + naTela(a, 'recentes-conteudo') + naTela(a, 'categorias-conteudo')),
+      naTela(a, 'contas-conteudo').slice(0, 120));
+
+    // E o aparelho continua abrindo depois — o modo de falha do atalho da v3.
+    const b = abrir(armazenamento);
+    checar(`${forma}: o app abre de novo com o que foi importado`,
+      naTela(b, 'recentes-conteudo').includes('feira'),
+      naTela(b, 'recentes-conteudo').slice(0, 120));
+    checar(`${forma}: e o + continua abrindo`, !b.erro
+      && (b.dom.clicar('fab'), b.dom.porId('folha').hidden === false),
+      b.erro || 'folha fechada');
+  }
+}
+
 function testarFolhaDeEdicao() {
   grupo('tocar num lancamento abre a edicao');
   const a = carregarApp();
@@ -1818,6 +1896,7 @@ function main() {
   testarPausarERemover();
   testarFixaInutilizavel();
   testarMaterializarNaAbertura();
+  testarImportarBackupTorto();
   testarFolhaDeEdicao();
   testarSalvarSoOQueMudou();
   testarRecusasNaFolha();

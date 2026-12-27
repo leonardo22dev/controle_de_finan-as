@@ -28,6 +28,31 @@
 
   const DATA_ISO = /^\d{4}-\d{2}-\d{2}$/;
 
+  /* ----------------------------------------------------- saneamento --- */
+
+  /* Backup editado à mão, truncado ou vindo de outra versão entra por uma
+     porta só: migrar(). Uma filosofia só para os quatro arrays, a mesma que as
+     fixas já seguiam — nenhum registro é apagado (substituir() grava na hora e
+     a perda não teria volta), preenche-se o que falta e tem padrão, e o que
+     está presente e não serve é pulado na hora de usar.
+     Só sai o que nem objeto é, porque não há o que guardar.
+
+     Onde um campo PRESENTE é reescrito, o motivo é sempre o mesmo: deixá-lo
+     como veio quebraria registro ALHEIO. Texto que não é texto derruba o
+     `localeCompare` da ordenação e leva junto a lista inteira; valor que não é
+     inteiro vira NaN dentro de uma soma e envenena o mês todo. Campo inválido
+     que só inutiliza o próprio registro — o dia de uma fixa, por exemplo —
+     continua ficando como veio. */
+  const texto = (v) => (typeof v === 'string' ? v.trim() : '');
+  // Só dígitos: Number('99.00') daria 99 centavos, todo mês, sem aviso.
+  const numero = (v) => (typeof v === 'string' && /^\d+$/.test(v)
+    ? Number(v) : v);
+  // Dinheiro entra em soma: o que não é inteiro de centavos vale zero.
+  const centavos = (v) => (Number.isInteger(numero(v)) ? numero(v) : 0);
+  const registro = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+  // Id que não aponta para nada: ausente, nulo e vazio são o mesmo caso.
+  const semId = (v) => v === null || v === undefined || v === '';
+
   /* ------------------------------------------------------------- datas --- */
 
   function paraData(iso) {
@@ -53,20 +78,11 @@
         recorrencias: [] };
     }
 
-    /* Backup editado à mão ou truncado traz fixa torta. Nenhuma é apagada:
-       substituir() grava na hora e a perda não teria volta. Preenche-se o que
-       falta e tem padrão; número presente e inválido fica como veio (consertar
-       apagaria o original) e a fixa é pulada na hora de lançar.
-       Só sai o que nem objeto é, porque não há o que guardar.
-       inicioEm e ultimaCompetencia ficam como vieram: inventar qualquer um dos
+    /* inicioEm e ultimaCompetencia ficam como vieram: inventar qualquer um dos
        dois lançaria meses que talvez já estejam pagos. */
     function sanearRecorrencias(lista) {
-      const texto = (v) => (typeof v === 'string' ? v.trim() : '');
-      // Só dígitos: Number('99.00') daria 99 centavos, todo mês, sem aviso.
-      const numero = (v) => (typeof v === 'string' && /^\d+$/.test(v)
-        ? Number(v) : v);
       return lista
-        .filter((r) => r && typeof r === 'object' && !Array.isArray(r))
+        .filter(registro)
         .map((r) => ({
           ...r,                       // primeiro: registro inteiro sai idêntico
           tipo: 'gasto',              // fixa é sempre gasto
@@ -81,37 +97,108 @@
         }));
     }
 
+    /* contas() filtra por `arquivada` e ordena chamando localeCompare em
+       `nome` e em `tipo`: um null ali derruba a tela inicial inteira, e um
+       nome ausente derruba ou não conforme a POSIÇÃO do registro no array —
+       pane latente, que aparece quando a pessoa cria a próxima conta.
+       O tipo ausente vira 'corrente' porque é o único sem regra própria:
+       inventar 'cartao' arrastaria fechamento, vencimento e fatura. */
+    function sanearContas(lista) {
+      return lista
+        .filter(registro)
+        .map((c) => ({
+          ...c,                       // primeiro: registro inteiro sai idêntico
+          // String vazia num <option value=""> é igual à opção "sem conta", e
+          // a conta sairia escolhida como "sem conta", calada. Virando null,
+          // as guardas que o app já tem a recusam em voz alta.
+          id: c.id === '' ? null : c.id,
+          arquivada: c.arquivada ?? false,
+          nome: texto(c.nome) || 'conta sem nome',
+          tipo: texto(c.tipo) || 'corrente',
+          // Sem isto, saldoConta() devolve undefined e a tela mostra R$ NaN,NaN.
+          saldoInicialCentavos: centavos(c.saldoInicialCentavos),
+        }));
+    }
+
+    /* O acervo inteiro passa por aqui, inclusive no atalho da v3 — que é o
+       formato que este app EXPORTA, logo o caminho provável de restauração.
+       Um null aqui é perda total: no v1/v2 migrar() estoura, carregar() cai em
+       vazio() e o histórico some em silêncio; no v3 ele atravessa até o
+       armazenamento e mata o app na abertura seguinte, dentro de total(). */
+    function sanearLancamentos(lista) {
+      /* Id ausente é preenchido porque ele é a única alça da linha: dois sem
+         id respondem ao mesmo String(undefined), e o toque numa linha apagaria
+         a outra — o defeito que proximoId() existe para impedir. Basta ser
+         único dentro da lista, já que toda busca é por array. */
+      let proximo = lista.reduce(
+        (max, l) => Math.max(max, (registro(l) && Number(l.id)) || 0), 0,
+      ) + 1;
+
+      return lista
+        .filter(registro)
+        .map((l) => ({
+          ...l,                       // primeiro: registro inteiro sai idêntico
+          id: semId(l.id) ? proximo++ : l.id,
+          // Sem tipo, a linha apareceria na lista e sumiria do total: dois
+          // números discordando na mesma tela. O sinal da linha já é o de gasto.
+          tipo: texto(l.tipo) || 'gasto',
+          /* Data ausente fica vazia, e assim o registro não cai em período
+             nenhum: inventar uma data poria dinheiro num mês a que ele não
+             pertence. Formato errado fica como veio — é texto e ordena. */
+          data: texto(l.data),
+          valorCentavos: centavos(l.valorCentavos),
+          categoria: texto(l.categoria) || 'outros',
+          descricao: texto(l.descricao) || 'sem descrição',
+          contaId: l.contaId ?? null,
+          contaDestinoId: l.contaDestinoId ?? null,
+          faturaEm: l.faturaEm ?? null,
+          parcelaGrupo: l.parcelaGrupo ?? null,
+          parcelaNum: l.parcelaNum ?? null,
+          parcelaTotal: l.parcelaTotal ?? null,
+          recorrenciaId: l.recorrenciaId ?? null,
+        }));
+    }
+
+    /* orcamentos() também ordena por localeCompare, e situacaoOrcamento() cai
+       junto — ou seja, um null aqui apaga a tela inicial pelo mesmo caminho.
+       Fechar os três arrays de uma vez é o que faz este saneamento valer por
+       construção, em vez de por enumeração. */
+    function sanearOrcamentos(lista) {
+      return lista
+        .filter(registro)
+        .map((o) => ({
+          ...o,
+          categoria: texto(o.categoria) || 'outros',
+          limiteCentavos: centavos(o.limiteCentavos),
+        }));
+    }
+
     /* Migração v1/v2 -> v3: a v2 trouxe `contas` e os campos de
        conta/fatura/parcela; a v3, `recorrencias` e `recorrenciaId`. Sem isso,
        quem já usa o app perderia o histórico ao atualizar.
-       Um acervo que já é v3 não é remigrado, mas as fixas dele passam pelo
-       saneamento. */
+       Um acervo que já é v3 não é remigrado, mas os quatro arrays dele passam
+       pelo saneamento — e é por isso que os saneadores preenchem os campos da
+       v3 (`recorrenciaId` e companhia) em vez de a migração fazê-lo à parte. */
     function migrar(d) {
       if (!d || !Array.isArray(d.lancamentos)) return vazio();
       if (d.versao === VERSAO && Array.isArray(d.contas)
           && Array.isArray(d.orcamentos) && Array.isArray(d.recorrencias)) {
         // Backup atual também passa pelo saneamento: é o formato que se importa.
         d.recorrencias = sanearRecorrencias(d.recorrencias);
+        d.contas = sanearContas(d.contas);
+        d.orcamentos = sanearOrcamentos(d.orcamentos);
+        d.lancamentos = sanearLancamentos(d.lancamentos);
         return d;
       }
 
       return {
         versao: VERSAO,
-        contas: Array.isArray(d.contas) ? d.contas : [],
-        orcamentos: Array.isArray(d.orcamentos) ? d.orcamentos : [],
+        contas: Array.isArray(d.contas) ? sanearContas(d.contas) : [],
+        orcamentos: Array.isArray(d.orcamentos)
+          ? sanearOrcamentos(d.orcamentos) : [],
         recorrencias: Array.isArray(d.recorrencias)
           ? sanearRecorrencias(d.recorrencias) : [],
-        lancamentos: d.lancamentos.map((l) => ({
-          contaId: null,
-          contaDestinoId: null,
-          faturaEm: null,
-          parcelaGrupo: null,
-          parcelaNum: null,
-          parcelaTotal: null,
-          recorrenciaId: null,
-          ...l,                       // o que já existia vence o padrão acima
-          contaId: l.contaId === undefined ? null : l.contaId,
-        })),
+        lancamentos: sanearLancamentos(d.lancamentos),
       };
     }
 

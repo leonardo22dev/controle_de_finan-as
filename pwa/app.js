@@ -995,8 +995,13 @@ function importar(arquivo) {
       const d = JSON.parse(leitor.result);
       if (!Array.isArray(d.lancamentos)) throw new Error('formato inesperado');
       if (!confirm(`Importar ${d.lancamentos.length} lançamentos? Isso substitui os atuais.`)) return;
-      // substituir() passa pela migração: backup antigo (sem contas) continua
-      // importável depois da atualização.
+      /* substituir() passa pela migração: backup antigo (sem contas) continua
+         importável depois da atualização, e é lá que o acervo é saneado.
+         A ordem aqui GRAVA antes de desenhar, de propósito — mas por isso um
+         estouro no desenho já pegaria o acervo ruim no armazenamento, e a
+         pessoa leria só "Arquivo inválido" com o app morto na abertura
+         seguinte. Quem impede isso é o saneamento em migrar(), não esta ordem:
+         não ponha registro cru para dentro sem passar por lá. */
       D.substituir(d);
       renderizar();
     } catch (e) {
