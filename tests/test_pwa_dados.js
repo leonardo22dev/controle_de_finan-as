@@ -1034,7 +1034,7 @@ function testarEditar() {
   checar('objeto vazio nao mexe em nada', D.obterLancamento(id).contaId !== null);
   D.editar(id, { contaId: null });
   checar('contaId null limpa a conta', D.obterLancamento(id).contaId === null);
-  checar('limpar a conta zera a fatura', D.obterLancamento(id).faturaEm === null);
+  checar('sem conta, faturaEm fica null', D.obterLancamento(id).faturaEm === null);
 
   // Mudar para cartao calcula a fatura. Dia 5 < fechamento 10 -> fatura de marco.
   D.editar(id, { contaId: cartao });
@@ -1080,7 +1080,7 @@ function testarEditar() {
   let recusouP = false;
   try { D2.editar(pag, { valorCentavos: 100 }); } catch (e) { recusouP = true; }
   checar('recusa editar pagamento de fatura', recusouP);
-  checar('a fatura continua paga', D2.faturaPaga(ct2, fatura) === true);
+  checar('mudar o valor do pagamento nao reabre a fatura', D2.faturaPaga(ct2, fatura) === true);
 
   // Recusa 2: parcela so aceita descricao e categoria.
   const parcelas = D.registrar({ tipo: 'gasto', valorCentavos: 120000,

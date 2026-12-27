@@ -412,7 +412,8 @@
       if ('data' in campos || 'contaId' in campos) {
         const conta = obterConta('contaId' in novos ? novos.contaId : l.contaId);
         novos.faturaEm = conta && conta.tipo === 'cartao'
-          ? paraIso(R.vencimentoDaFatura(paraData(novos.data || l.data),
+          ? paraIso(R.vencimentoDaFatura(
+            paraData('data' in novos ? novos.data : l.data),
             conta.diaFechamento, conta.diaVencimento))
           : null;
         // Nem entrar: a compra ficaria dada como paga sem o dinheiro ter saído.
