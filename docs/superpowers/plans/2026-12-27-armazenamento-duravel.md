@@ -184,20 +184,46 @@ git commit -m "feat(pwa): barra de aviso so quando ha dado a perder"
 ### Task 3: Transferência guiada e a tela vazia do app instalado
 
 **Files:**
-- Modify: `pwa/app.js` (o ouvinte de `#instalar` em `pwa/app.js:1826-1831`, e `renderRecentes()` em `pwa/app.js:340-346`), `pwa/sw.js`, `README.md`
+- Modify: `pwa/app.js` (`instalarApp()` em `pwa/app.js:1792`, o ramo `else` de
+  `agirNoAviso()` em `pwa/app.js:1161-1169`, e `renderRecentes()` em
+  `pwa/app.js:340-346`), `pwa/sw.js`, `README.md`
 - Test: `tests/test_pwa_fluxo.js`, `tests/test_pwa_shell.js`
 
 **Interfaces:**
-- Consumes: `exportar()` (`pwa/app.js:1012`), `jaInstalado()`, e `temLancamentos()` da Tarefa 2.
+- Consumes: `exportar()` (`pwa/app.js:1012`), `jaInstalado()`, `temLancamentos()`
+  e `agirNoAviso()` da Tarefa 2, `instalarApp()` (`pwa/app.js:1792`).
 - Produces: nada que tarefas posteriores consumam — é a última.
+
+**São DOIS caminhos de instalação, e o iPhone é o que mais importa.** A regra
+dos 7 dias é do WebKit: quem mais precisa do backup é exatamente quem não tem
+`beforeinstallprompt`. Cobrir só o botão `#instalar` deixaria o iPhone de fora.
+
+| Caminho | Como chega | Onde entra o backup |
+|---|---|---|
+| Android/Chromium | `promptInstalar` existe → botão `#instalar` **ou** a barra da Tarefa 2 → ambos chamam `instalarApp()` | dentro de `instalarApp()`, para as duas entradas serem cobertas de uma vez |
+| iPhone/Safari | não há `beforeinstallprompt`; a instalação acontece fora do nosso código (Compartilhar → Adicionar à Tela de Início) | no ramo `else` de `agirNoAviso()`, junto com a instrução — é o último momento em que o nosso código roda |
 
 - [ ] **Step 1: Write the failing tests**
 
+Precedentes que já funcionam, da Tarefa 2: o caminho Android se arma com
+`a.disparar('beforeinstallprompt', { preventDefault() {}, prompt() {…},
+userChoice: Promise.resolve({ outcome: 'dismissed' }) })`
+(`tests/test_pwa_fluxo.js:2568`); o iPhone com
+`carregarApp({ userAgent: 'iPhone' })` (`:2552`). O espião do download é
+`globalThis.URL.createObjectURL` — restaure o original no fim.
+
 ```js
+/* caminho Android: o prompt nativo existe */
 checar('instalar com dados na mao baixa o backup antes', exportouAntesDoPrompt === true);
 checar('e explica que o aparelho nao leva os dados junto',
   /não leva os dados|nao leva os dados/i.test(mensagem), mensagem);
 checar('instalar sem dado nenhum nao baixa backup', exportou === false);
+/* caminho iPhone: a instalacao acontece fora do nosso codigo */
+checar('iphone com dados baixa o backup ao pedir a instrucao', exportouNoIOS === true);
+checar('iphone sem dado nenhum nao baixa backup', exportouNoIOSVazio === false);
+checar('e a instrucao do iphone continua aparecendo',
+  /Adicionar à Tela de Início/.test(como), como);
+/* a tela vazia */
 checar('app instalado e vazio oferece importar backup',
   /Já usava pelo navegador/i.test(vazio.innerHTML), vazio.innerHTML);
 checar('e mantem o convite de comecar do zero',
@@ -211,28 +237,41 @@ checar('app instalado COM dados mostra a tela vazia normal do mes',
 Run: `node tests/test_pwa_fluxo.js`
 Expected: FAIL
 
-- [ ] **Step 3: No ouvinte de `#instalar`, exportar antes quando há dados**
+- [ ] **Step 3: Em `instalarApp()`, exportar antes do `prompt()` quando há dados**
 
-A ordem importa: baixa o backup, depois explica, depois chama o `prompt`. Se a
-pessoa desistir do `prompt` nativo, ter um backup a mais é inofensivo — mas a
-mensagem não pode afirmar que a instalação aconteceu.
+Dentro de `instalarApp()`, não no ouvinte de `#instalar`: as duas entradas do
+caminho Android (botão e barra) passam por ela.
 
-- [ ] **Step 4: Na tela vazia, acrescentar a oferta de importar quando instalado e sem lançamento**
+**`exportar()` é síncrono de propósito** (`pwa/app.js:1012-1019`: Blob, click,
+revoke, sem await) e precisa continuar sendo. Um `await` entre o toque e
+`pedido.prompt()` gasta o gesto do usuário e o Chrome recusa o prompt — é o
+mesmo motivo que já está comentado em `agirNoAviso()`. Ordem: exportar,
+explicar, `prompt()`. Se a pessoa desistir do prompt nativo, um backup a mais é
+inofensivo — mas a mensagem não pode afirmar que a instalação aconteceu.
+
+- [ ] **Step 4: No ramo `else` de `agirNoAviso()`, exportar junto com a instrução**
+
+Mesmo gate (`temLancamentos()`). A frase atual termina com "Antes, exporte uma
+cópia pelo menu: o app instalado pode começar vazio" — depois deste passo ela
+fica errada, porque manda a pessoa fazer à mão o que o app acabou de fazer.
+Troque por uma que diga que a cópia já foi baixada e para que ela serve.
+
+- [ ] **Step 5: Na tela vazia, acrescentar a oferta de importar quando instalado e sem lançamento**
 
 **Aditivo, nunca substituto** (Review Focus 5): o "Toque no + para começar"
 continua, e a oferta entra abaixo como ação secundária.
 
-- [ ] **Step 5: Subir o cache para `gastos-v15` e atualizar o README**
+- [ ] **Step 6: Subir o cache para `gastos-v15` e atualizar o README**
 
 A seção "O preço de não ter servidor" ganha a regra dos 7 dias e o fato de a
 instalação não carregar o `localStorage`. A contagem de checagens do README
 sobe para o número real medido.
 
-- [ ] **Step 6: Run the full battery**
+- [ ] **Step 7: Run the full battery**
 
 Expected: todas verdes
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 8: Commit**
 
 ```bash
 git commit -m "feat(pwa): transferencia guiada no instalar e oferta de importar"
