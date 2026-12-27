@@ -252,8 +252,8 @@ function renderFaturas() {
             ${l.qtd} compra${l.qtd === 1 ? '' : 's'}</span>
         </span>
         <span class="fatura-valor">${brl(l.total)}</span>
-        <button class="btn-pagar" data-cartao="${l.conta.id}"
-                data-fatura="${l.faturaEm}">Pagar</button>
+        <button class="btn-pagar" data-cartao="${escaparAtributo(l.conta.id)}"
+                data-fatura="${escaparAtributo(l.faturaEm)}">Pagar</button>
       </div>`;
   }
   $('#faturas-conteudo').innerHTML = html;
@@ -1341,6 +1341,14 @@ function mexerNaFixa(id, remover) {
   renderizar();
 }
 
+/* O dataset e o <select> só devolvem texto, e o lançamento guarda o id como ele
+   está na conta. Number() não serve de ponte: um id com aspas vira NaN, e aí o
+   botão Pagar deixa de achar o cartão — nem paga, nem avisa. */
+function idDaConta(valor) {
+  const c = D.obterConta(valor);
+  return c ? c.id : valor;
+}
+
 /* A conta marcada em "Pagar com", por extenso: nome inteiro e saldo. */
 function saldoDaOrigem(id) {
   const c = D.obterConta(id);
@@ -1375,7 +1383,8 @@ function formPagarFatura(cartaoId, faturaEm) {
       foram contadas nas categorias delas. Isso só move o dinheiro.</p>
     <div class="form-erro" id="pagar-erro" hidden></div>
     <button class="btn-principal" id="pagar-confirmar"
-            data-cartao="${cartaoId}" data-fatura="${faturaEm}">
+            data-cartao="${escaparAtributo(cartaoId)}"
+            data-fatura="${escaparAtributo(faturaEm)}">
       Pagar ${brl(totalDaFatura)}</button>`;
 }
 
@@ -1440,11 +1449,7 @@ function formTransferir() {
 function confirmarTransferencia() {
   const erro = $('#transf-erro');
   // O select só devolve texto, e o lançamento guarda o id como está na conta.
-  const idDe = (campo) => {
-    const valor = $(campo).value;
-    const conta = D.obterConta(valor);
-    return conta ? conta.id : valor;
-  };
+  const idDe = (campo) => idDaConta($(campo).value);
   try {
     D.transferir({
       valorCentavos: lerCentavos($('#transf-valor').value),
@@ -1734,7 +1739,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } else if (e.target.classList.contains('btn-remover-fixa')) {
       mexerNaFixa(e.target.dataset.fixa, true);
     } else if (e.target.id === 'pagar-confirmar') {
-      confirmarPagamento(Number(e.target.dataset.cartao), e.target.dataset.fatura);
+      confirmarPagamento(idDaConta(e.target.dataset.cartao), e.target.dataset.fatura);
     } else if (e.target.classList.contains('btn-arquivar')) {
       const c = D.obterConta(e.target.dataset.conta);
       if (c && confirm(`Arquivar "${c.nome}"? O histórico continua; ela só sai `
@@ -1765,7 +1770,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!b) return;
     e.stopPropagation();
     abrirForm('Pagar fatura',
-      formPagarFatura(Number(b.dataset.cartao), b.dataset.fatura));
+      formPagarFatura(idDaConta(b.dataset.cartao), b.dataset.fatura));
   });
 
   /* Toque num lançamento (em qualquer tela) abre a folha para corrigir ou

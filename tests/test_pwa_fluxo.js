@@ -817,6 +817,75 @@ function testarPagarCom() {
     linha() && linha().textContent);
 }
 
+/* Cartao cujo id tem aspas, como um backup editado a mao traz. O saneamento
+   nao mexe em id que serve, entao o atributo do botao Pagar e o unico lugar
+   onde ele pode ser cortado — e cortado o botao paga OUTRO cartao, ou nenhum.
+   Testa pelo comportamento: o pagamento tem de cair na fatura certa. */
+function testarPagarFaturaDeIdTorto() {
+  grupo('pagar fatura de cartao com aspas no id');
+  const a = carregarApp({ hoje: '2026-12-20' });
+  const gasto = { id: 1, tipo: 'gasto', valorCentavos: 25000, categoria: 'compras',
+    descricao: 'tenis', data: '2026-12-01', contaId: 'c"9', contaDestinoId: null,
+    faturaEm: '2026-12-17', parcelaGrupo: null, parcelaNum: null,
+    parcelaTotal: null, recorrenciaId: null };
+  a.D.substituir({ versao: 3, orcamentos: [], recorrencias: [],
+    contas: [
+      { id: 1, nome: 'Conta', tipo: 'corrente', saldoInicialCentavos: 500000,
+        arquivada: false },
+      { id: 'c"9', nome: 'Visa', tipo: 'cartao', saldoInicialCentavos: 0,
+        diaFechamento: 10, diaVencimento: 17, arquivada: false }],
+    lancamentos: [gasto] });
+  a.renderizar();
+
+  const botao = a.dom.porId('faturas-conteudo').querySelector('.btn-pagar');
+  checar('o botao Pagar leva o id do cartao inteiro',
+    botao !== null && botao.dataset.cartao === 'c"9',
+    botao ? JSON.stringify(botao.dataset) : 'sem botao');
+
+  let erro = '';
+  if (botao) { try { botao.click(); } catch (e) { erro = e.message; } }
+  checar('o toque no Pagar abre a folha do cartao certo', erro === ''
+    && limpo(corpoDaFolha(a).innerHTML).includes('Visa'),
+    erro || limpo(corpoDaFolha(a).innerHTML).slice(0, 120));
+
+  erro = '';
+  try { a.dom.clicar('pagar-confirmar'); } catch (e) { erro = e.message; }
+  checar('e o pagamento cai na fatura certa', erro === ''
+    && a.D.faturaPaga('c"9', '2026-12-17'),
+    erro || (a.dom.porId('pagar-erro') || {}).textContent
+    || JSON.stringify(a.D.estado().lancamentos.slice(1)));
+  checar('a fatura sai da lista de abertas',
+    a.D.faturasEmAberto('c"9').length === 0,
+    JSON.stringify(a.D.faturasEmAberto('c"9')));
+
+  /* A fatura tambem vai num atributo, e tambem vem do backup: o saneamento so
+     garante que `faturaEm` e TEXTO, nao que o texto e uma data. Uma aspa nela
+     corta o data-fatura do mesmo jeito. */
+  const b = carregarApp({ hoje: '2026-12-20' });
+  b.D.substituir({ versao: 3, orcamentos: [], recorrencias: [],
+    contas: [
+      { id: 1, nome: 'Conta', tipo: 'corrente', saldoInicialCentavos: 500000,
+        arquivada: false },
+      { id: 2, nome: 'Visa', tipo: 'cartao', saldoInicialCentavos: 0,
+        diaFechamento: 10, diaVencimento: 17, arquivada: false }],
+    lancamentos: [{ ...gasto, contaId: 2, faturaEm: '2026-12-17"x' }] });
+  b.renderizar();
+
+  const comAspas = b.dom.porId('faturas-conteudo').querySelector('.btn-pagar');
+  checar('o botao Pagar leva a fatura inteira, aspas e tudo',
+    comAspas !== null && comAspas.dataset.fatura === '2026-12-17"x',
+    comAspas ? JSON.stringify(comAspas.dataset) : 'sem botao');
+  let erroB = '';
+  if (comAspas) {
+    try { comAspas.click(); b.dom.clicar('pagar-confirmar'); }
+    catch (e) { erroB = e.message; }
+  }
+  checar('e o pagamento cai nessa fatura, nao noutra', erroB === ''
+    && b.D.faturaPaga(2, '2026-12-17"x'),
+    erroB || (b.dom.porId('pagar-erro') || {}).textContent
+    || JSON.stringify(b.D.faturasEmAberto(2)));
+}
+
 function testarInicioConfianca() {
   grupo('tela de Inicio na direcao Confianca');
   const a = carregarApp();
@@ -2041,6 +2110,7 @@ function main() {
   testarNaoRegrediu();
   testarDirecaoConfianca();
   testarPagarCom();
+  testarPagarFaturaDeIdTorto();
   testarInicioConfianca();
   testarTransacoesConfianca();
   testarCromoConfianca();
