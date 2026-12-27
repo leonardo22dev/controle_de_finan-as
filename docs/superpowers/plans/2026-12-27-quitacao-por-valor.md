@@ -332,7 +332,20 @@ Cinco casos, no estilo dos testes de folha que já existem:
 Run: `node tests/test_pwa_fluxo.js`
 Expected: FALHA nos cinco — não há campo de valor hoje.
 
-- [ ] **Step 3: Add the field**
+- [ ] **Step 3: Add the field, and stop the button promising a total it no longer controls**
+
+A revisão do ramo das duas abas achou isto aqui, e mandou para cá porque é esta
+tarefa que reabre as duas funções: `formPagarFatura` desenha "Pagar R$ X" a
+partir de um `D.totalFatura(...)` da hora do desenho, e `pagarFatura` recalcula o
+total dentro da transação. Com a folha aberta, uma compra feita na outra aba faz
+a pessoa tocar em "Pagar R$ 100,00" e saírem R$ 150,00 da conta. O valor pago é o
+certo — o botão é que mente. Com o campo de valor desta tarefa o problema muda de
+forma, mas não some sozinho: o campo também vem preenchido com um restante da
+hora do desenho. Use a mesma forma que o ramo das duas abas estabeleceu
+(`data-inicial` / `data-total` no botão) e, quando o total mudou, **redesenhe a
+folha com a cifra nova em vez de pagar**.
+
+- [ ] **Step 4: Add the field**
 
 Campo de valor na folha, preenchido com o restante, no mesmo padrão de entrada
 de dinheiro que o resto do app já usa (centavos inteiros, nada de float).
@@ -340,12 +353,12 @@ de dinheiro que o resto do app já usa (centavos inteiros, nada de float).
 `#pagar-erro` como já faz. **Todo valor interpolado em atributo passa por
 `escaparAtributo`** — é regra da casa, com guarda em `tests/test_pwa_shell.js`.
 
-- [ ] **Step 4: Bump the cache and tighten the gate**
+- [ ] **Step 5: Bump the cache and tighten the gate**
 
 `pwa/sw.js` para a versão seguinte, e o portão de
 `tests/test_pwa_shell.js` acompanhando.
 
-- [ ] **Step 5: Run the whole battery and update the README**
+- [ ] **Step 6: Run the whole battery and update the README**
 
 Run: as seis suítes JS e as quatro Python; some as contagens.
 Expected: `Tudo passou.` / `ok` em todas. Escreva o total real em
@@ -354,7 +367,7 @@ com valor insuficiente passa a aparecer em aberto com o restante** — é mudan�
 visível em dado que já existe, e quem atualiza precisa saber que não perdeu
 nada: o cálculo é que ficou honesto.
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 7: Commit**
 
 ```bash
 git add pwa/app.js pwa/sw.js tests/test_pwa_fluxo.js tests/test_pwa_shell.js README.md
