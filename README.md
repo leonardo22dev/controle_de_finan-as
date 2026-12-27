@@ -253,7 +253,7 @@ Duas telas + folhas:
 | | |
 |---|---|
 | **Início** | saldo do mês, contas e cartões, faturas em aberto, orçamento, composição por categoria, últimos lançamentos |
-| **Transações** | tudo do mês agrupado por dia, com marca de parcela (3/12) e conta; tocar num item apaga (com confirmação) |
+| **Transações** | tudo do mês agrupado por dia, com marca de parcela (3/12) e conta; tocar num item abre a folha para corrigir, com o Apagar no rodapé (pede confirmação) |
 | **Folha (+)** | grade de categorias + teclado, e o campo de frase logo abaixo |
 | **⋯ → Contas e cartões** | criar conta corrente, dinheiro, poupança ou cartão (com fechamento e vencimento); arquivar |
 | **⋯ → Orçamentos** | limite por categoria, com aviso em 80% e no estouro |
@@ -405,7 +405,7 @@ somem.
 | Contas, cartão, fatura, parcelas, orçamento | sim | sim |
 | Grade de categorias com teclado | não | **sim** |
 | Contas fixas (aluguel todo dia 5) | sim | **sim** |
-| Corrigir lançamento (`/corrigir`) | sim | não (só apagar) |
+| Corrigir lançamento (`/corrigir`) | sim | **sim** |
 | Transferência entre contas | sim | só o pagamento de fatura |
 | Onde ficam os dados | SQLite no servidor | `localStorage` do aparelho |
 
@@ -486,8 +486,9 @@ Só alertas proativos fora da janela são cobrados.
 - **Exportar CSV / dashboard web.**
 - **Sincronizar o app com o bot.** Hoje são dois acervos separados (ver "As duas
   metades"). Exige servidor — o mesmo trabalho de login e conta de usuário.
-- **Corrigir lançamento no app.** No bot é `/corrigir <id> valor=…`; no app só
-  dá para apagar.
+- **Corrigir transferência ou pagamento de fatura no app.** Esses dois não se
+  corrigem: apague e refaça (apagar o pagamento reabre a fatura). Numa parcela,
+  ou numa compra de fatura já paga, só dá para mudar descrição e categoria.
 - **Login, conta de usuário e cobrança.** O núcleo já isola tudo por
   `usuario_id` e toda consulta é feita no escopo do dono, mas não há
   autenticação: hoje o identificador é o número de telefone, sem prova. É o

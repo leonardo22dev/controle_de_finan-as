@@ -96,6 +96,17 @@ d.porId('caixa2').hidden = true;
 checar('esconder o ancestral solta o foco', d.focado() === null,
   String(d.focado() && d.focado().id));
 
+console.log('\n[select]');
+/* A folha de edicao marca a opcao atual com `selected` e le o `value` do
+   select. Sem isto o utilitario devolveria '' onde o navegador da a opcao. */
+d.montarArvore('<select id="s1"><option value="a">A</option>'
+  + '<option value="b" selected>B</option></select>'
+  + '<select id="s2"><option value="c">C</option><option value="d">D</option></select>');
+checar('value e o da opcao marcada', d.porId('s1').value === 'b', d.porId('s1').value);
+checar('sem marcada vale a primeira', d.porId('s2').value === 'c', d.porId('s2').value);
+d.digitar('s1', 'a');
+checar('o que foi escolhido depois manda', d.porId('s1').value === 'a', d.porId('s1').value);
+
 console.log('\n[altura de rolagem]');
 /* `bolha()` faz scrollTop = scrollHeight. Dentro de subarvore escondida o
    navegador nao calcula caixa e scrollHeight e 0 — e esse e exatamente o bug

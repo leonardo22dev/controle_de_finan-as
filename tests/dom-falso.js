@@ -45,6 +45,21 @@ function criarElemento(tag, atributos, dono) {
     _html: null,          // null = o último a ser escrito foi textContent
   };
 
+  /* Select sem escolha feita: o navegador dá a opção `selected`, senão a
+     primeira. Só depois de escrito o `value` passa a valer o que foi escrito. */
+  if (el.tagName === 'SELECT') {
+    let escolhido = null;
+    Object.defineProperty(el, 'value', {
+      get: () => {
+        if (escolhido !== null) return escolhido;
+        const opcoes = todos(el, 'option');
+        const marcada = opcoes.find((o) => 'selected' in o.atributos) || opcoes[0];
+        return marcada ? marcada.value : '';
+      },
+      set: (v) => { escolhido = String(v); },
+    });
+  }
+
   for (const [chave, valor] of Object.entries(attrs)) {
     if (chave.startsWith('data-')) {
       // data-nome-composto -> dataset.nomeComposto, como no navegador

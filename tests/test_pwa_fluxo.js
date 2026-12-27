@@ -1246,6 +1246,312 @@ function testarMaterializarNaAbertura() {
     String(c.D.estado().lancamentos.length));
 }
 
+function testarFolhaDeEdicao() {
+  grupo('tocar num lancamento abre a edicao');
+  const a = carregarApp();
+  const cc = a.D.criarConta({ nome: 'Nubank', tipo: 'corrente' });
+  const [id] = a.D.registrar({ tipo: 'gasto', valorCentavos: 5000,
+    categoria: 'mercado', descricao: 'feira', data: a.isoHoje(), contaId: cc });
+  a.renderizar();
+
+  const linha = a.dom.document.querySelector('.lanc');
+  checar('a linha existe na tela', linha !== null);
+  linha.click();   // click() sobe a arvore E respeita stopPropagation; dispatchEvent nao.
+  checar('tocar abre a folha de edicao', a.dom.porId('folha-form').hidden === false);
+  checar('o lancamento NAO foi apagado', a.D.obterLancamento(id) !== undefined);
+  checar('os campos vem preenchidos',
+    a.dom.porId('edit-descricao').value === 'feira'
+    && a.dom.porId('edit-categoria').value === 'mercado',
+    a.dom.porId('edit-descricao').value);
+
+  // Salvar pela interface.
+  a.dom.digitar('edit-descricao', 'feira do mes');
+  a.dom.digitar('edit-valor', '70,00');
+  a.dom.clicar('edit-salvar');
+  checar('salvar grava a descricao', a.D.obterLancamento(id).descricao === 'feira do mes');
+  checar('salvar grava o valor', a.D.obterLancamento(id).valorCentavos === 7000,
+    String(a.D.obterLancamento(id).valorCentavos));
+  checar('a folha fecha ao salvar', a.dom.porId('folha-form').hidden === true);
+  checar('a tela refletiu a mudanca',
+    limpo(a.dom.porId('recentes-conteudo').innerHTML).includes('feira do mes'));
+
+  // Apagar vive no rodape da folha (o confirm do harness devolve sempre true).
+  const b = carregarApp();
+  const [idB] = b.D.registrar({ tipo: 'gasto', valorCentavos: 100,
+    categoria: 'outros', descricao: 'erro', data: b.isoHoje() });
+  b.renderizar();
+  b.dom.document.querySelector('.lanc').click();
+  checar('o botao apagar existe na folha', b.dom.porId('edit-apagar') !== null);
+  b.dom.clicar('edit-apagar');
+  checar('apagar pela folha apaga', b.D.obterLancamento(idB) === undefined);
+  checar('a folha fecha ao apagar', b.dom.porId('folha-form').hidden === true);
+
+  // A REGRA DO PARCELAMENTO NAO PODE SE PERDER: ou vai o grupo inteiro, ou nada.
+  const c = carregarApp();
+  const ct = c.D.criarConta({ nome: 'Visa', tipo: 'cartao',
+    diaFechamento: 10, diaVencimento: 17 });
+  const parcelas = c.D.registrar({ tipo: 'gasto', valorCentavos: 120000,
+    categoria: 'compras', descricao: 'geladeira', data: c.isoHoje(),
+    contaId: ct, parcelas: 12 });
+  c.renderizar();
+  c.dom.document.querySelector('.lanc').click();
+  checar('parcela: valor travado', c.dom.porId('edit-valor').disabled === true);
+  checar('parcela: data travada', c.dom.porId('edit-data').disabled === true);
+  checar('parcela: conta travada', c.dom.porId('edit-conta').disabled === true);
+  checar('parcela: descricao livre', !c.dom.porId('edit-descricao').disabled);
+  c.dom.clicar('edit-apagar');
+  checar('apagar uma parcela leva o grupo inteiro',
+    parcelas.every((p) => c.D.obterLancamento(p) === undefined));
+
+  // Transferencia: sem edicao, mas com apagar.
+  const d = carregarApp();
+  const o = d.D.criarConta({ nome: 'A', tipo: 'corrente' });
+  const t = d.D.criarConta({ nome: 'B', tipo: 'poupanca' });
+  const idT = d.D.transferir({ valorCentavos: 1000, origemId: o, destinoId: t,
+    data: d.isoHoje() });
+  d.renderizar();
+  d.dom.document.querySelector('.lanc').click();
+  checar('transferencia abre a folha', d.dom.porId('folha-form').hidden === false);
+  checar('transferencia nao tem salvar', d.dom.porId('edit-salvar') === null);
+  checar('transferencia tem apagar', d.dom.porId('edit-apagar') !== null);
+  checar('a folha explica por que',
+    /não se corrige/i.test(limpo(d.dom.porId('folha-form-corpo').innerHTML)));
+  d.dom.clicar('edit-apagar');
+  checar('transferencia pode ser apagada', d.D.obterLancamento(idT) === undefined);
+
+  // Foco de revisao 4: apagar um pagamento de fatura reabre a fatura, e a
+  // folha precisa avisar antes de confirmar.
+  const e = carregarApp();
+  const ccE = e.D.criarConta({ nome: 'Nubank', tipo: 'corrente' });
+  const ctE = e.D.criarConta({ nome: 'Visa', tipo: 'cartao',
+    diaFechamento: 10, diaVencimento: 17 });
+  e.D.registrar({ tipo: 'gasto', valorCentavos: 20000, categoria: 'compras',
+    descricao: 'tenis', data: '2026-03-05', contaId: ctE });
+  const fat = e.D.faturasEmAberto(ctE)[0].faturaEm;
+  e.D.pagarFatura(ctE, ccE, fat, e.isoHoje());
+  e.renderizar();
+  const linhaPag = [...e.dom.document.querySelectorAll('.lanc')]
+    .find((x) => todoTexto(x).includes('fatura'));
+  checar('o pagamento aparece na lista', linhaPag !== undefined);
+  linhaPag.click();
+  checar('a folha avisa que a fatura volta a ficar aberta',
+    /volta a ficar em aberto/i.test(limpo(e.dom.porId('folha-form-corpo').innerHTML)));
+  e.dom.clicar('edit-apagar');
+  checar('apagar o pagamento reabre a fatura', e.D.faturaPaga(ctE, fat) === false);
+
+  // Nao regrediu: o botao Pagar continua sendo Pagar, nao edicao.
+  const f = carregarApp({ hoje: '2026-03-08' });
+  const ctF = f.D.criarConta({ nome: 'Visa', tipo: 'cartao',
+    diaFechamento: 10, diaVencimento: 17 });
+  f.D.criarConta({ nome: 'Nubank', tipo: 'corrente' });
+  f.D.registrar({ tipo: 'gasto', valorCentavos: 20000, categoria: 'compras',
+    descricao: 'tenis', data: f.isoHoje(), contaId: ctF });
+  f.renderizar();
+  const pagar = f.dom.document.querySelector('.btn-pagar');
+  checar('o botao Pagar existe', pagar !== null);
+  if (pagar) pagar.click();
+  checar('o botao Pagar ainda abre o pagamento',
+    f.dom.porId('pagar-confirmar') !== null);
+}
+
+/* Abre a folha pela linha que mostra esta descricao. */
+function abrirLinha(a, texto) {
+  const linha = a.dom.document.querySelectorAll('.lanc')
+    .find((x) => todoTexto(x).includes(texto));
+  if (!linha) throw new Error(`não achei a linha "${texto}"`);
+  linha.click();
+}
+const todoTexto = (el) => [el.textContent, ...el.filhos.map(todoTexto)].join(' ');
+
+/* Anota o que a folha manda para o editar, sem mudar o que ele faz. */
+function espiarEditar(a) {
+  const chamadas = [];
+  const original = a.D.editar;
+  a.D.editar = (id, campos) => {
+    chamadas.push(Object.keys(campos).sort().join(','));
+    return original(id, campos);
+  };
+  return chamadas;
+}
+
+const copia = (a, id) => JSON.stringify(a.D.obterLancamento(id));
+const erroDaFolha = (a) => {
+  const el = a.dom.porId('edit-erro');
+  return el && !el.hidden ? el.textContent : '';
+};
+
+function testarSalvarSoOQueMudou() {
+  grupo('a folha manda so o que a pessoa mudou');
+  const a = carregarApp({ hoje: '2026-03-20' });
+  const cc = a.D.criarConta({ nome: 'Nubank', tipo: 'corrente' });
+  const ct = a.D.criarConta({ nome: 'Visa', tipo: 'cartao',
+    diaFechamento: 10, diaVencimento: 17 });
+  const [id] = a.D.registrar({ tipo: 'gasto', valorCentavos: 123456,
+    categoria: 'lazer', descricao: 'TV 55" da sala & suporte', data: '2026-03-19',
+    contaId: cc });
+  a.renderizar();
+  const chamadas = espiarEditar(a);
+
+  abrirLinha(a, 'TV 55');
+  checar('aspas na descricao chegam inteiras ao campo',
+    a.dom.porId('edit-descricao').value === 'TV 55" da sala & suporte',
+    a.dom.porId('edit-descricao').value);
+  checar('valor vem em reais com virgula',
+    a.dom.porId('edit-valor').value === '1234,56', a.dom.porId('edit-valor').value);
+  checar('data vem preenchida', a.dom.porId('edit-data').value === '2026-03-19');
+  checar('conta vem marcada', a.dom.porId('edit-conta').value === String(cc),
+    a.dom.porId('edit-conta').value);
+  a.dom.digitar('edit-categoria', 'compras');
+  a.dom.clicar('edit-salvar');
+  checar('mudar a categoria manda so a categoria', chamadas[0] === 'categoria',
+    chamadas[0]);
+
+  abrirLinha(a, 'TV 55');
+  a.dom.digitar('edit-conta', String(ct));
+  a.dom.clicar('edit-salvar');
+  checar('trocar para o cartao grava o id da conta como numero',
+    a.D.obterLancamento(id).contaId === ct);
+  checar('e a compra entra na fatura',
+    a.D.obterLancamento(id).faturaEm === '2026-04-17',
+    String(a.D.obterLancamento(id).faturaEm));
+
+  abrirLinha(a, 'TV 55');
+  a.dom.digitar('edit-conta', '');
+  a.dom.digitar('edit-data', '2026-03-02');
+  a.dom.clicar('edit-salvar');
+  checar('"sem conta" limpa a conta', a.D.obterLancamento(id).contaId === null);
+  checar('a data nova e gravada', a.D.obterLancamento(id).data === '2026-03-02');
+}
+
+function testarRecusasNaFolha() {
+  grupo('recusa diz o motivo e nao grava nada');
+  const a = carregarApp({ hoje: '2026-03-20' });
+  const cc = a.D.criarConta({ nome: 'Nubank', tipo: 'corrente' });
+  const ct = a.D.criarConta({ nome: 'Visa', tipo: 'cartao',
+    diaFechamento: 10, diaVencimento: 17 });
+  a.D.registrar({ tipo: 'gasto', valorCentavos: 20000, categoria: 'compras',
+    descricao: 'tenis', data: '2026-03-05', contaId: ct });
+  a.D.pagarFatura(ct, cc, '2026-03-17', '2026-03-17');
+  const [id] = a.D.registrar({ tipo: 'gasto', valorCentavos: 3000,
+    categoria: 'mercado', descricao: 'feira', data: '2026-03-15', contaId: ct });
+  a.renderizar();
+  const antes = copia(a, id);
+
+  abrirLinha(a, 'feira');
+  a.dom.digitar('edit-descricao', 'outra coisa');
+  a.dom.digitar('edit-data', '2026-03-04');    // cairia na fatura ja paga
+  a.dom.clicar('edit-salvar');
+  checar('mover para fatura paga mostra o motivo',
+    /fatura de 2026-03-17 já foi paga/.test(erroDaFolha(a)), erroDaFolha(a));
+  checar('a folha continua aberta', a.dom.porId('folha-form').hidden === false);
+  checar('nada foi gravado', copia(a, id) === antes, copia(a, id));
+
+  a.dom.digitar('edit-data', '2026-03-15');
+  for (const ruim of ['0', '', 'abc']) {
+    a.dom.digitar('edit-valor', ruim);
+    a.dom.clicar('edit-salvar');
+    checar(`valor "${ruim}" e recusado em portugues`,
+      /valor maior que zero/.test(erroDaFolha(a))
+      && copia(a, id) === antes, erroDaFolha(a));
+  }
+}
+
+function testarFaturaPagaNaFolha() {
+  grupo('compra de fatura ja paga: so descricao e categoria');
+  const a = carregarApp({ hoje: '2026-03-20' });
+  const cc = a.D.criarConta({ nome: 'Nubank', tipo: 'corrente' });
+  const ct = a.D.criarConta({ nome: 'Visa', tipo: 'cartao',
+    diaFechamento: 10, diaVencimento: 17 });
+  const [id] = a.D.registrar({ tipo: 'gasto', valorCentavos: 20000,
+    categoria: 'compras', descricao: 'tenis', data: '2026-03-05', contaId: ct });
+  a.D.pagarFatura(ct, cc, '2026-03-17', '2026-03-17');
+  a.renderizar();
+  const chamadas = espiarEditar(a);
+
+  abrirLinha(a, 'tenis');
+  checar('fatura paga: valor, data e conta travados',
+    ['edit-valor', 'edit-data', 'edit-conta']
+      .every((c) => a.dom.porId(c).disabled === true));
+  checar('a folha diz que a fatura ja foi paga',
+    /fatura já foi paga/.test(limpo(a.dom.porId('folha-form-corpo').innerHTML)));
+  a.dom.digitar('edit-descricao', 'tenis azul');
+  a.dom.digitar('edit-categoria', 'lazer');
+  a.dom.clicar('edit-salvar');
+  checar('fatura paga: descricao e categoria gravam',
+    a.D.obterLancamento(id).descricao === 'tenis azul'
+    && a.D.obterLancamento(id).categoria === 'lazer', erroDaFolha(a));
+  checar('e so essas duas chaves saem da folha',
+    chamadas[0] === 'categoria,descricao', chamadas[0]);
+}
+
+function testarParcelaNaFolha() {
+  grupo('parcela: salvar e cancelar');
+  let resposta = false;
+  const perguntas = [];
+  const a = carregarApp({ hoje: '2026-03-05',
+    confirmar: (t) => { perguntas.push(t); return resposta; } });
+  const ct = a.D.criarConta({ nome: 'Visa', tipo: 'cartao',
+    diaFechamento: 10, diaVencimento: 17 });
+  const ids = a.D.registrar({ tipo: 'gasto', valorCentavos: 120000,
+    categoria: 'compras', descricao: 'geladeira', data: '2026-03-05',
+    contaId: ct, parcelas: 12 });
+  a.renderizar();
+  const chamadas = espiarEditar(a);
+
+  abrirLinha(a, 'geladeira');
+  checar('a folha diz por que esta travado',
+    /parcela/i.test(limpo(a.dom.porId('folha-form-corpo').innerHTML)));
+  a.dom.digitar('edit-descricao', 'geladeira nova');
+  a.dom.digitar('edit-categoria', 'moradia');
+  // Campo travado nao e lido, mesmo que o valor dele mude por fora.
+  a.dom.porId('edit-valor').value = '1,00';
+  a.dom.clicar('edit-salvar');
+  checar('parcela grava descricao e categoria',
+    a.D.obterLancamento(ids[0]).descricao === 'geladeira nova'
+    && a.D.obterLancamento(ids[0]).categoria === 'moradia', erroDaFolha(a));
+  checar('sem mandar as outras chaves', chamadas[0] === 'categoria,descricao',
+    chamadas[0]);
+
+  abrirLinha(a, 'geladeira nova');
+  a.dom.clicar('edit-apagar');
+  checar('a pergunta fala do parcelamento inteiro',
+    /parcelamento inteiro.*12 parcelas/.test(perguntas[0] || ''), perguntas[0]);
+  checar('cancelar nao apaga', a.D.estado().lancamentos.length === 12);
+  checar('cancelar deixa a folha aberta', a.dom.porId('folha-form').hidden === false);
+
+  // No navegador o dedo pode cair no icone, e o alvo do evento e o svg.
+  resposta = true;
+  a.dom.porId('edit-apagar').querySelector('svg').click();
+  checar('tocar no icone do botao tambem apaga', a.D.estado().lancamentos.length === 0);
+  checar('e a folha fecha ao apagar o parcelamento',
+    a.dom.porId('folha-form').hidden === true);
+}
+
+function testarCategoriasDaFolha() {
+  grupo('as categorias acompanham o tipo');
+  const a = carregarApp({ hoje: '2026-03-20' });
+  a.D.registrar({ tipo: 'receita', valorCentavos: 300000, categoria: 'salario',
+    descricao: 'holerite', data: '2026-03-05' });
+  // Categoria que a lista nao conhece (backup): salvar nao pode troca-la.
+  const [id] = a.D.registrar({ tipo: 'gasto', valorCentavos: 500,
+    categoria: 'pets', descricao: 'racao', data: '2026-03-06' });
+  a.renderizar();
+
+  abrirLinha(a, 'holerite');
+  const opcoes = a.dom.porId('edit-categoria').querySelectorAll('option')
+    .map((o) => o.getAttribute('value'));
+  checar('receita oferece categorias de receita',
+    opcoes.includes('freelance') && !opcoes.includes('mercado'), String(opcoes));
+  checar('com a atual marcada', a.dom.porId('edit-categoria').value === 'salario');
+
+  abrirLinha(a, 'racao');
+  checar('categoria desconhecida continua marcada',
+    a.dom.porId('edit-categoria').value === 'pets',
+    a.dom.porId('edit-categoria').value);
+  a.dom.clicar('edit-salvar');
+  checar('salvar sem mexer preserva', a.D.obterLancamento(id).categoria === 'pets');
+}
+
 // ---------------------------------------------------------------------------
 
 function main() {
@@ -1281,6 +1587,12 @@ function main() {
   testarPausarERemover();
   testarFixaInutilizavel();
   testarMaterializarNaAbertura();
+  testarFolhaDeEdicao();
+  testarSalvarSoOQueMudou();
+  testarRecusasNaFolha();
+  testarFaturaPagaNaFolha();
+  testarParcelaNaFolha();
+  testarCategoriasDaFolha();
 
   console.log('\n' + '='.repeat(60));
   if (falhas.length) {

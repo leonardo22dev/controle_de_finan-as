@@ -770,6 +770,9 @@ main {
   outline-offset: 1px;
 }
 
+.campo input:disabled,
+.campo select:disabled { color: var(--tinta-fraca); opacity: .6; }
+
 .form-dica {
   margin: .4rem 0 .8rem;
   font-size: var(--t-xs);
@@ -805,6 +808,26 @@ main {
   transition: filter 160ms ease, opacity 160ms ease;
 }
 .btn-principal:active { filter: brightness(.94); }
+
+/* Apagar fica no rodapé da folha de edição, sem preenchimento: não disputa
+   com o Salvar. */
+.btn-apagar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--e2);
+  width: 100%;
+  margin-top: var(--e3);
+  min-height: 48px;
+  border: 0;
+  border-radius: var(--raio);
+  background: var(--despesa-bg);
+  color: var(--despesa);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.btn-apagar:focus-visible { outline: 2px solid var(--marca); outline-offset: 1px; }
 
 .form-conta {
   display: flex;

@@ -963,12 +963,14 @@ function apagarPorId(id) {
     if (!confirm(`Apagar o parcelamento inteiro de "${l.descricao}" `
       + `(${l.parcelaTotal} parcelas de ${brl(l.valorCentavos)})?`)) return;
     D.apagarGrupo(l.parcelaGrupo);
+    fecharForm();
     renderizar();
     return;
   }
 
   if (!confirm(`Apagar ${brl(l.valorCentavos)} · ${nome} (${l.descricao})?`)) return;
   D.apagarId(id);
+  fecharForm();
   renderizar();
 }
 
@@ -1348,6 +1350,160 @@ function confirmarPagamento(cartaoId, faturaEm) {
   renderizar();
 }
 
+/* ----------------------------------------------------- corrigir lançamento */
+
+// Espelha CATEGORIAS_RECEITA de app/db.py.
+const CATEGORIAS_RECEITA = ['salario', 'freelance', 'vendas', 'rendimentos', 'outros'];
+
+/* O que cada campo da folha mostra. Serve para montá-la e, ao salvar, para
+   saber o que a pessoa mudou: só isso vai ao editar. Reenviar a data ou a
+   conta de sempre recalcularia a fatura com o fechamento de hoje. */
+function camposDaFolha(l) {
+  return {
+    valor: Number.isInteger(l.valorCentavos)
+      ? (l.valorCentavos / 100).toFixed(2).replace('.', ',') : '',
+    categoria: String(l.categoria ?? 'outros'),
+    descricao: String(l.descricao ?? ''),
+    data: /^\d{4}-\d{2}-\d{2}$/.test(l.data) ? l.data : '',
+    conta: String(l.contaId ?? ''),
+  };
+}
+
+/* Por que valor, data e conta estão travados; vazio quando não estão. As
+   condições são as mesmas em que o editar recusa essas chaves. */
+function travaDaFolha(l) {
+  if (l.parcelaGrupo) {
+    return 'Numa parcela só dá para mudar descrição e categoria: o resto faria '
+      + 'a soma das parcelas divergir do total comprado.';
+  }
+  if (l.tipo === 'gasto' && l.faturaEm && D.faturaPaga(l.contaId, l.faturaEm)) {
+    return 'A fatura já foi paga: só dá para mudar descrição e categoria.';
+  }
+  return '';
+}
+
+/* Transferência e pagamento de fatura não se corrigem, mas continuam podendo
+   ser apagados — esta folha é o único caminho para isso. */
+function resumoDeTransferencia(l) {
+  const nomeDaConta = (id) => {
+    const c = D.obterConta(id);
+    return c ? escapar(c.nome) : 'conta desconhecida';
+  };
+  const data = camposDaFolha(l).data;
+  const aviso = l.faturaEm
+    ? `<p class="form-dica">Pagamento de fatura não se corrige: apague e pague
+        de novo. Ao apagar, a fatura do ${nomeDaConta(l.contaDestinoId)} volta a
+        ficar em aberto.</p>`
+    : '<p class="form-dica">Transferência não se corrige: apague e refaça.</p>';
+
+  return `
+    <p class="form-dica"><strong>${escapar(l.descricao)}</strong><br>
+      ${brl(l.valorCentavos)}${data ? ` · ${dataExtenso(data)}` : ''}<br>
+      de ${nomeDaConta(l.contaId)} para ${nomeDaConta(l.contaDestinoId)}</p>
+    ${aviso}`;
+}
+
+function camposEditaveis(l) {
+  const atual = camposDaFolha(l);
+  const trava = travaDaFolha(l);
+  const travado = trava ? ' disabled' : '';
+  const opcao = (valor, rotulo, marcado) => `<option value="${escaparAtributo(valor)}"${
+    String(valor) === marcado ? ' selected' : ''}>${escapar(rotulo)}</option>`;
+
+  // A categoria e a conta atuais entram mesmo fora da lista (backup, conta
+  // arquivada): sem a opção, o select marcaria outra e o salvar a trocaria.
+  const categorias = [...(l.tipo === 'receita' ? CATEGORIAS_RECEITA : Parser.CATEGORIAS_GASTO)];
+  if (!categorias.includes(atual.categoria)) categorias.push(atual.categoria);
+
+  const contas = D.contas(true)
+    .filter((c) => !c.arquivada || String(c.id) === atual.conta);
+  const sumida = atual.conta && !contas.some((c) => String(c.id) === atual.conta)
+    ? opcao(atual.conta, 'conta não encontrada', atual.conta) : '';
+
+  return `
+    <label class="campo">
+      <span>Descrição</span>
+      <input id="edit-descricao" type="text" autocomplete="off"
+             value="${escaparAtributo(atual.descricao)}">
+    </label>
+    <label class="campo">
+      <span>Categoria</span>
+      <select id="edit-categoria">${categorias
+    .map((c) => opcao(c, Parser.ROTULOS[c] || c, atual.categoria)).join('')}</select>
+    </label>
+    ${trava ? `<p class="form-dica">${trava}</p>` : ''}
+    <label class="campo">
+      <span>Valor</span>
+      <input id="edit-valor" type="text" inputmode="decimal"
+             value="${escaparAtributo(atual.valor)}"${travado}>
+    </label>
+    <label class="campo">
+      <span>Data</span>
+      <input id="edit-data" type="date" value="${escaparAtributo(atual.data)}"${travado}>
+    </label>
+    <label class="campo">
+      <span>Conta</span>
+      <select id="edit-conta"${travado}>${opcao('', 'sem conta', atual.conta)}${contas
+    .map((c) => opcao(c.id, c.nome, atual.conta)).join('')}${sumida}</select>
+    </label>
+    <div class="form-erro" id="edit-erro" role="alert" hidden></div>
+    <button class="btn-principal" id="edit-salvar" type="button"
+            data-id="${escaparAtributo(l.id)}">Salvar</button>`;
+}
+
+function formEditar(id) {
+  const l = D.obterLancamento(id);
+  if (!l) return '<p class="form-dica">Esse lançamento não existe mais.</p>';
+
+  return `${l.tipo === 'transferencia' ? resumoDeTransferencia(l) : camposEditaveis(l)}
+    <button class="btn-apagar" id="edit-apagar" type="button"
+            data-id="${escaparAtributo(l.id)}">${Icones.svg('apagar', 18)} Apagar</button>`;
+}
+
+function salvarEdicao(id) {
+  const erro = $('#edit-erro');
+  const falhar = (mensagem) => { erro.textContent = mensagem; erro.hidden = false; };
+  const l = D.obterLancamento(id);
+  if (!l) return falhar('Esse lançamento não existe mais.');
+
+  const antes = camposDaFolha(l);
+  const campo = (nome) => $(`#edit-${nome}`);
+  const mudou = (nome) => !campo(nome).disabled && campo(nome).value !== antes[nome];
+
+  // Chave ausente não mexe: só entra o que a pessoa mudou.
+  const campos = {};
+  if (mudou('descricao')) campos.descricao = campo('descricao').value;
+  if (mudou('categoria')) campos.categoria = campo('categoria').value;
+  if (mudou('valor')) {
+    // O campo é texto e o editar só aceita inteiro de centavos.
+    const centavos = lerCentavos(campo('valor').value);
+    if (!(centavos > 0)) return falhar('Informe um valor maior que zero.');
+    campos.valorCentavos = centavos;
+  }
+  if (mudou('data') || mudou('conta')) {
+    // Conta nova também recalcula a fatura, e para isso a data precisa existir.
+    if (!campo('data').value) return falhar('Informe a data.');
+    if (mudou('data')) campos.data = campo('data').value;
+  }
+  if (mudou('conta')) {
+    const valor = campo('conta').value;
+    const conta = valor ? D.obterConta(valor) : null;
+    // Conta de backup sem id gravaria "sem conta" calado.
+    if (valor && (!conta || conta.id === null || conta.id === undefined)) {
+      return falhar('Essa conta veio com defeito do backup. Escolha outra ou "sem conta".');
+    }
+    campos.contaId = conta ? conta.id : null;
+  }
+
+  try {
+    D.editar(id, campos);
+  } catch (e) {
+    return falhar(e.message);
+  }
+  fecharForm();
+  renderizar();
+}
+
 /* --------------------------------------------------------------- navegação */
 
 function trocarTela(qual) {
@@ -1447,7 +1603,11 @@ document.addEventListener('DOMContentLoaded', () => {
   // Um ouvinte só para a folha inteira: o conteúdo é remontado a cada abertura,
   // então prender ouvinte em cada botão vazaria a cada render.
   $('#folha-form').addEventListener('click', (e) => {
-    if (e.target.id === 'conta-criar') salvarConta();
+    // closest: no toque sobre o ícone, o alvo é o svg e não o botão.
+    const apagar = e.target.closest('#edit-apagar');
+    if (apagar) apagarPorId(apagar.dataset.id);
+    else if (e.target.id === 'edit-salvar') salvarEdicao(e.target.dataset.id);
+    else if (e.target.id === 'conta-criar') salvarConta();
     else if (e.target.id === 'orc-salvar') salvarOrcamentos();
     else if (e.target.id === 'fixa-criar') salvarFixa();
     else if (e.target.classList.contains('btn-pausar-fixa')) {
@@ -1486,11 +1646,11 @@ document.addEventListener('DOMContentLoaded', () => {
       formPagarFatura(Number(b.dataset.cartao), b.dataset.fatura));
   });
 
-  // Toque num lançamento (em qualquer tela) apaga, com confirmação.
+  // Toque num lançamento (em qualquer tela) abre a folha para corrigir ou apagar.
   document.querySelector('main').addEventListener('click', (e) => {
     if (e.target.closest('.btn-pagar')) return;
     const b = e.target.closest('.lanc');
-    if (b) apagarPorId(b.dataset.id);
+    if (b) abrirForm('Corrigir lançamento', formEditar(b.dataset.id));
   });
 
   $('#menu-btn').addEventListener('click', (e) => {
