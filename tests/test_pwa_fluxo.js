@@ -1552,6 +1552,25 @@ function testarCategoriasDaFolha() {
   checar('salvar sem mexer preserva', a.D.obterLancamento(id).categoria === 'pets');
 }
 
+function testarIdComAspasNaLinha() {
+  grupo('lancamento de id com aspas abre e apaga');
+  const a = carregarApp({ hoje: '2026-03-20' });
+  // O saneamento não mexe no id: backup editado traz texto com aspas.
+  a.D.substituir({ versao: 3, contas: [], orcamentos: [], recorrencias: [],
+    lancamentos: [{ id: 'x"y', tipo: 'gasto', valorCentavos: 500,
+      categoria: 'outros', descricao: 'torto', data: '2026-03-06', contaId: null }] });
+  a.renderizar();
+
+  abrirLinha(a, 'torto');
+  checar('tocar na linha abre a folha com o lancamento',
+    a.dom.porId('edit-descricao') !== null
+    && a.dom.porId('edit-descricao').value === 'torto');
+  const apagar = a.dom.porId('edit-apagar');
+  if (apagar) apagar.click();
+  checar('e o Apagar do rodape o remove', a.D.estado().lancamentos.length === 0,
+    String(a.D.estado().lancamentos.length));
+}
+
 // ---------------------------------------------------------------------------
 
 function main() {
@@ -1593,6 +1612,7 @@ function main() {
   testarFaturaPagaNaFolha();
   testarParcelaNaFolha();
   testarCategoriasDaFolha();
+  testarIdComAspasNaLinha();
 
   console.log('\n' + '='.repeat(60));
   if (falhas.length) {

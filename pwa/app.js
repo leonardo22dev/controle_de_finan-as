@@ -319,7 +319,7 @@ function itemLancamento(l) {
   }
 
   return `
-    <button class="lanc" data-id="${l.id}">
+    <button class="lanc" data-id="${escaparAtributo(l.id)}">
       <span class="lanc-icone" aria-hidden="true">${icone}</span>
       <span class="lanc-txt">
         <span class="lanc-desc">${escapar(l.descricao)}</span><br>
