@@ -245,6 +245,11 @@ def editar(
     para 15 de março muda de fatura, e mover um gasto do cartão para a conta
     corrente deixa de ter fatura nenhuma. Sem esse recálculo, o lançamento
     ficaria preso numa fatura à qual não pertence mais.
+
+    **Transferência é exceção**, porque ali `fatura_em` significa outra coisa:
+    qual fatura aquele pagamento quita. Esse vínculo é escolhido por quem pagou,
+    não deduzido da data, então corrigir a data ou a origem do pagamento não o
+    desfaz.
     """
     atual = db.obter_lancamento(lancamento_id, usuario_id)
     if atual is None:
@@ -271,8 +276,16 @@ def editar(
             )
         campos["conta_id"] = conta_id
 
-    # Recalcula a fatura se a data ou a conta mudaram.
-    if ocorrido_em is not None or conta_id is not None:
+    # Recalcula a fatura se a data ou a conta mudaram — mas só onde
+    # `fatura_em` quer dizer "em que fatura esta compra caiu", que é derivado da
+    # data. Numa transferência ele quer dizer "qual fatura este pagamento
+    # quita": é escolhido, não derivado, e o `conta_id` da linha é a conta de
+    # ORIGEM, que não é cartão. O recálculo zerava esse vínculo — a fatura
+    # voltava a constar em aberto com o dinheiro já fora da conta, e
+    # `pagar_fatura` deixava pagar de novo, tirando o valor duas vezes.
+    if atual["tipo"] != "transferencia" and (
+        ocorrido_em is not None or conta_id is not None
+    ):
         conta_final_id = conta_id if conta_id is not None else atual["conta_id"]
         data_final = ocorrido_em or date.fromisoformat(atual["ocorrido_em"])
 

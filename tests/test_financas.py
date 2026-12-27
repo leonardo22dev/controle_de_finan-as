@@ -605,6 +605,64 @@ def testar_faturas_em_aberto() -> None:
 # Contas fixas (recorrencias)
 # --------------------------------------------------------------------------
 
+def testar_corrigir_pagamento_de_fatura() -> None:
+    """Corrigir a data do pagamento nao pode DESPAGAR a fatura.
+
+    `fatura_em` carrega dois significados. Num gasto no cartao e "em que fatura
+    a compra caiu", derivado da data. Na transferencia que quita a fatura e
+    "qual fatura este pagamento paga", escolhido e nao derivado. O recalculo de
+    `editar` serve so para o primeiro — e na linha de pagamento o `conta_id` e a
+    conta de ORIGEM, que nao e cartao, entao o recalculo zerava o `fatura_em` e
+    a fatura voltava a constar em aberto com o dinheiro ja fora da conta.
+    """
+    print(NL + "[corrigir o pagamento de uma fatura]")
+    with tempfile.TemporaryDirectory() as tmp:
+        uid, cc, cartao = _cenario(tmp)
+
+        lancamentos.registrar(uid, "gasto", 10000, "mercado", "mercado",
+                              date(2026, 3, 12), conta_id=cartao)
+        venc = regras.vencimento_da_fatura(date(2026, 3, 12), 10, 17).isoformat()
+        pid = lancamentos.pagar_fatura(uid, cartao, cc, venc, date(2026, 4, 17))
+        checar("a fatura comeca paga", db.fatura_paga(uid, cartao, venc))
+
+        saldo_antes = db.saldo_conta(uid, cc)
+
+        # O dedo: "paguei no dia 16, nao no 17".
+        lancamentos.editar(uid, pid, ocorrido_em=date(2026, 4, 16))
+
+        checar("corrigir a data nao despaga a fatura",
+               db.fatura_paga(uid, cartao, venc) is True)
+        l = db.obter_lancamento(pid, uid)
+        checar("o pagamento continua amarrado a mesma fatura",
+               l["fatura_em"] == venc, str(l["fatura_em"]))
+        checar("e a data corrigida pegou",
+               l["ocorrido_em"] == "2026-04-16", str(l["ocorrido_em"]))
+        checar("o saldo nao mudou, so a data",
+               db.saldo_conta(uid, cc) == saldo_antes,
+               f"{db.saldo_conta(uid, cc)} != {saldo_antes}")
+
+        # A consequencia pior do bug: com o fatura_em zerado, pagar_fatura
+        # deixava pagar de novo e o dinheiro saia duas vezes.
+        try:
+            lancamentos.pagar_fatura(uid, cartao, cc, venc, date(2026, 4, 18))
+            checar("nao deixa pagar a mesma fatura duas vezes", False,
+                   "aceitou o segundo pagamento")
+        except ValueError:
+            checar("nao deixa pagar a mesma fatura duas vezes", True)
+
+        # Mudar a conta de origem tambem nao pode soltar o pagamento da fatura.
+        outra = db.criar_conta(uid, "Carteira", "corrente",
+                               saldo_inicial_centavos=50000)
+        lancamentos.editar(uid, pid, conta_id=outra)
+        # Afirma sobre ESTA linha, nao sobre `fatura_paga`: com o defeito
+        # presente ja existiria um segundo pagamento com `fatura_em` cheio, e
+        # `fatura_paga` responderia True pelo motivo errado — a afirmacao
+        # passava sem poder falhar.
+        checar("trocar a conta de origem tambem nao solta o vinculo",
+               db.obter_lancamento(pid, uid)["fatura_em"] == venc,
+               str(db.obter_lancamento(pid, uid)["fatura_em"]))
+
+
 def testar_recorrencias() -> None:
     print(NL + "[contas fixas]")
     with tempfile.TemporaryDirectory() as tmp:
@@ -1328,6 +1386,7 @@ def main() -> int:
     testar_transferencia_e_saldo()
     testar_fatura_e_pagamento()
     testar_faturas_em_aberto()
+    testar_corrigir_pagamento_de_fatura()
     testar_recorrencias()
     testar_recorrencia_apos_falha()
     testar_recorrencia_dia_curto()
