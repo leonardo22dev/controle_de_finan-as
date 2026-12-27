@@ -670,6 +670,137 @@ function testarRecorrenciasCrud() {
   checar('remocao sobrevive ao recarregar', gravadas().length === 0);
 }
 
+function testarMaterializar() {
+  grupo('materializar contas fixas');
+
+  function comFixa(extra) {
+    const D = criarDados(armazenamentoFalso());
+    const cc = D.criarConta({ nome: 'Nubank', tipo: 'corrente' });
+    const id = D.criarRecorrencia({ valorCentavos: 150000, categoria: 'moradia',
+      descricao: 'aluguel', diaDoMes: 5, inicioEm: '2026-12-05', contaId: cc,
+      ...extra });
+    return { D, cc, id };
+  }
+
+  // Idempotencia: o anti-objetivo da spec.
+  const a = comFixa();
+  checar('cria no dia do vencimento',
+    a.D.materializarRecorrencias('2026-12-05').length === 1);
+  checar('rodar de novo no mesmo dia nao cria nada',
+    a.D.materializarRecorrencias('2026-12-05').length === 0);
+  checar('rodar de novo dias depois nao cria nada',
+    a.D.materializarRecorrencias('2026-12-20').length === 0);
+  checar('so existe um aluguel',
+    a.D.estado().lancamentos.filter((l) => l.descricao === 'aluguel').length === 1);
+  checar('competencia anotada',
+    a.D.recorrencias()[0].ultimaCompetencia === '2026-12');
+  const criado = a.D.obterLancamento(a.D.estado().lancamentos[0].id);
+  checar('lancamento guarda a origem', criado.recorrenciaId === a.id);
+  checar('lancamento cai na data do vencimento', criado.data === '2026-12-05');
+  checar('lancamento e gasto', criado.tipo === 'gasto');
+  checar('lancamento leva a conta da fixa', String(criado.contaId) === String(a.cc));
+
+  // Nao lanca adiantado.
+  const b = comFixa();
+  checar('vespera nao lanca', b.D.materializarRecorrencias('2026-12-04').length === 0);
+  checar('vespera nao anota competencia', b.D.recorrencias()[0].ultimaCompetencia === null);
+
+  // Foco de revisao 2: seis meses de atraso de uma vez.
+  const c = comFixa({ inicioEm: '2026-07-05' });
+  const ids = c.D.materializarRecorrencias('2026-12-20');
+  checar('seis meses atrasados viram seis lancamentos', ids.length === 6, String(ids.length));
+  checar('ids sao todos distintos', new Set(ids).size === 6);
+  checar('um por competencia, em ordem',
+    c.D.estado().lancamentos.map((l) => l.data).join() ===
+    '2026-07-05,2026-08-05,2026-09-05,2026-10-05,2026-11-05,2026-12-05');
+  checar('para na competencia certa', c.D.recorrencias()[0].ultimaCompetencia === '2026-12');
+  checar('rodar de novo depois do atraso nao cria nada',
+    c.D.materializarRecorrencias('2026-12-20').length === 0);
+
+  // Dia 31 em fevereiro cai no ultimo dia do mes, via diaValido.
+  const d = comFixa({ diaDoMes: 31, inicioEm: '2027-01-31' });
+  d.D.materializarRecorrencias('2027-03-31');
+  checar('dia 31 encaixa em fevereiro',
+    d.D.estado().lancamentos.map((l) => l.data).join() ===
+    '2027-01-31,2027-02-28,2027-03-31',
+    d.D.estado().lancamentos.map((l) => l.data).join());
+
+  // fimEm encerra a fixa.
+  const e = comFixa({ inicioEm: '2026-10-05', fimEm: '2026-11-30' });
+  e.D.materializarRecorrencias('2026-12-20');
+  checar('fimEm para a fixa', e.D.estado().lancamentos.length === 2,
+    String(e.D.estado().lancamentos.length));
+  checar('nada depois de fimEm',
+    e.D.estado().lancamentos.every((l) => l.data <= '2026-11-30'));
+
+  // inicioEm no futuro nao lanca nada agora.
+  const f = comFixa({ inicioEm: '2027-03-05' });
+  checar('inicio no futuro nao lanca',
+    f.D.materializarRecorrencias('2026-12-20').length === 0);
+
+  // ultimaCompetencia na criacao significa "este mes ja esta lancado".
+  const g = comFixa({ ultimaCompetencia: '2026-12' });
+  checar('competencia inicial pula o mes corrente',
+    g.D.materializarRecorrencias('2026-12-20').length === 0);
+  checar('e lanca o mes seguinte quando ele chega',
+    g.D.materializarRecorrencias('2027-01-20').length === 1);
+
+  // Fixa pausada nao materializa.
+  const h = comFixa();
+  h.D.pausarRecorrencia(h.id);
+  checar('pausada nao lanca', h.D.materializarRecorrencias('2026-12-20').length === 0);
+
+  // Duas fixas no mesmo dia: duas linhas, ids distintos.
+  const i = comFixa();
+  i.D.criarRecorrencia({ valorCentavos: 5000, categoria: 'assinaturas',
+    descricao: 'streaming', diaDoMes: 5, inicioEm: '2026-12-05' });
+  const doisIds = i.D.materializarRecorrencias('2026-12-10');
+  checar('duas fixas no mesmo dia criam duas linhas', doisIds.length === 2);
+  checar('sem id repetido entre elas', new Set(doisIds).size === 2);
+
+  // Foco de revisao 1: conta arquivada depois nao trava a fixa.
+  const j = comFixa();
+  j.D.arquivarConta(j.cc);
+  checar('conta arquivada ainda materializa',
+    j.D.materializarRecorrencias('2026-12-10').length === 1);
+
+  // Fixa sem conta nenhuma tambem funciona.
+  const k = criarDados(armazenamentoFalso());
+  k.criarRecorrencia({ valorCentavos: 9900, categoria: 'servicos',
+    descricao: 'internet', diaDoMes: 12, inicioEm: '2026-12-12' });
+  checar('fixa sem conta materializa', k.materializarRecorrencias('2026-12-12').length === 1);
+  checar('e fica sem conta', k.estado().lancamentos[0].contaId === null);
+
+  // Acervo sem fixa nenhuma: barato e silencioso.
+  const l = criarDados(armazenamentoFalso());
+  checar('sem fixas nao cria nada', l.materializarRecorrencias('2026-12-12').length === 0);
+
+  /* O armazenamento pode recusar uma escrita no meio (cota cheia). O que ficou
+     gravado precisa ser coerente: lancamento sem a competencia junto vira
+     aluguel em dobro na proxima abertura. Testa a recusa em cada escrita. */
+  for (let aceitas = 0; aceitas <= 4; aceitas++) {
+    const disco = armazenamentoFalso();
+    let restantes = Infinity;
+    const antes = criarDados({
+      getItem: (c) => disco.getItem(c),
+      setItem: (c, v) => {
+        if (restantes-- <= 0) throw new Error('cota cheia');
+        disco.setItem(c, v);
+      },
+    });
+    antes.criarRecorrencia({ valorCentavos: 150000, categoria: 'moradia',
+      descricao: 'aluguel', diaDoMes: 5, inicioEm: '2026-10-05' });
+    restantes = aceitas;
+    antes.materializarRecorrencias('2026-12-20');
+
+    const reaberto = criarDados(disco);
+    reaberto.materializarRecorrencias('2026-12-20');
+    const datas = reaberto.estado().lancamentos.map((x) => x.data).join();
+    checar(`escrita recusada apos ${aceitas} nao duplica nem perde`,
+      datas === '2026-10-05,2026-11-05,2026-12-05', datas);
+  }
+}
+
 // ---------------------------------------------------------------------------
 
 function main() {
@@ -688,6 +819,7 @@ function main() {
   testarCategoriasMaisUsadas();
   testarPersistencia();
   testarRecorrenciasCrud();
+  testarMaterializar();
 
   console.log('\n' + '='.repeat(60));
   if (falhas.length) {
