@@ -2300,14 +2300,14 @@ async function testarPersistencia() {
   let r = await colher(semApi.pedirPersistencia());
   checar('sem Storage API persist devolve false', r === false, String(r));
 
-  // Na carga só se pergunta: persist() abre diálogo no Firefox, e a primeira
-  // visita ainda não tem nada a proteger. `persisted: false` é o caso em que um
-  // pedido sairia; o assentar() pega também o pedido feito depois de um await.
-  const naCarga = storageFalso({ persisted: false, persist: true });
+  // A carga não toca na Storage API: nada ali usa a resposta, e persist() abre
+  // diálogo no Firefox de quem ainda não tem nada a proteger. O assentar() pega
+  // também a chamada feita depois de um await.
+  const naCarga = storageFalso({ persisted: false, persist: true, estimate: {} });
   const c = carregarApp({ storage: naCarga });
   await assentar();
-  checar('a carga pergunta e nao pede persistencia',
-    naCarga.chamadas.join() === 'persisted', naCarga.chamadas.join());
+  checar('a carga nao faz chamada nenhuma ao armazenamento do navegador',
+    naCarga.chamadas.length === 0, naCarga.chamadas.join());
 
   naCarga.chamadas.length = 0;
   await folhaDeArmazenamento(c);
@@ -2345,11 +2345,6 @@ async function testarPersistencia() {
   }).pedirPersistencia());
   checar('persist que rejeita devolve false em vez de estourar', r === false, String(r));
 
-  // Promessa que nunca resolve: se a carga esperasse por ela, os ouvintes
-  // registrados depois não existiriam e o menu não abriria.
-  const lento = carregarApp({ storage: { persisted: () => new Promise(() => {}) } });
-  lento.dom.clicar('menu-btn');
-  checar('pergunta pendente nao segura a carga', lento.dom.porId('menu').hidden === false);
 }
 
 async function testarSaudeDoArmazenamento() {

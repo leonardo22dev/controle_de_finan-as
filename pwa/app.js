@@ -1930,10 +1930,6 @@ document.addEventListener('DOMContentLoaded', () => {
       + '(quadrado com seta) e escolha "Adicionar à Tela de Início".'), 800);
   }
 
-  /* Na carga só se pergunta: persisted() nunca abre diálogo, e o pedido espera
-     um toque na folha de armazenamento. Sem await, para não atrasar a carga. */
-  jaPersistido();
-
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW:', e));
   }
