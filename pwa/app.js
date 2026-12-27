@@ -313,6 +313,10 @@ function itemLancamento(l) {
   if (l.parcelaNum) {
     marcas += `<span class="marca">${l.parcelaNum}/${l.parcelaTotal}</span>`;
   }
+  /* Quem paga adiantado, lança à mão e cadastra a fixa no mesmo mês fica com
+     duas linhas iguais no dia do vencimento. Sem esta marca não há como saber
+     qual das duas o app criou sozinho — e é essa a que se apaga. */
+  if (l.recorrenciaId) marcas += '<span class="marca">fixa</span>';
   if (l.contaId !== null && l.contaId !== undefined) {
     const c = D.obterConta(l.contaId);
     if (c) marcas += `<span class="marca">${escapar(c.nome)}</span>`;
@@ -1507,7 +1511,15 @@ function camposEditaveis(l) {
   const sumida = atual.conta && !contas.some((c) => String(c.id) === atual.conta)
     ? opcao(atual.conta, 'conta não encontrada', atual.conta) : '';
 
-  return `
+  /* O botão de apagar vive nesta folha, então é aqui que a pessoa decide entre
+     duas linhas iguais. Dizer que esta foi lançada sozinha é o que responde
+     "qual das duas eu apago". Remover o lançamento não cancela a fixa. */
+  const origem = l.recorrenciaId
+    ? `<p class="form-dica">Lançado sozinho por uma conta fixa. Apagar tira só
+        este mês; a fixa continua no menu, em Contas fixas.</p>`
+    : '';
+
+  return `${origem}
     <label class="campo">
       <span>Descrição</span>
       <input id="edit-descricao" type="text" autocomplete="off"

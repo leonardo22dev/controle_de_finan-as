@@ -1324,6 +1324,48 @@ function testarImportarBackupTorto() {
   }
 }
 
+/* Qual dos dois apagar. O anti-objetivo da spec tem duas oracoes — "destroi a
+   confianca no numero E a pessoa nao tem como saber qual dos dois apagar" — e
+   esta e a segunda: quem paga adiantado, lanca a mao e cadastra a fixa no mesmo
+   mes fica com duas linhas identicas no dia do vencimento. A marca e a linha da
+   folha dizem qual delas o app criou sozinho. */
+function testarMarcaDaContaFixa() {
+  grupo('o lancamento diz que veio de conta fixa');
+  const a = carregarApp({ hoje: '2026-12-20' });
+  a.D.criarRecorrencia({ valorCentavos: 150000, categoria: 'moradia',
+    descricao: 'aluguel', diaDoMes: 5, inicioEm: '2026-12-01' });
+  // O mesmo aluguel, digitado a mao: o par que precisa ser distinguido.
+  a.D.registrar({ tipo: 'gasto', valorCentavos: 150000, categoria: 'moradia',
+    descricao: 'aluguel', data: '2026-12-05' });
+  a.renderizar();
+
+  const guardados = a.D.estado().lancamentos;
+  const idFixa = guardados.find((l) => l.recorrenciaId) || {};
+  const idMao = guardados.find((l) => !l.recorrenciaId) || {};
+  checar('o mes tem as duas linhas, uma de cada origem',
+    idFixa.id !== undefined && idMao.id !== undefined,
+    JSON.stringify(guardados.map((l) => l.recorrenciaId)));
+
+  const linha = (id) => a.dom.document.querySelectorAll('.lanc')
+    .find((x) => x.dataset.id === String(id));
+  checar('a linha da fixa traz a marca',
+    /fixa/i.test(todoTexto(linha(idFixa.id))), todoTexto(linha(idFixa.id)));
+  checar('e a digitada a mao nao traz',
+    !/fixa/i.test(todoTexto(linha(idMao.id))), todoTexto(linha(idMao.id)));
+
+  // E a folha repete em palavras, onde fica o botao de apagar.
+  linha(idFixa.id).click();
+  checar('a folha da fixa diz de onde o lancamento veio',
+    /conta fixa/i.test(limpo(corpoDaFolha(a).innerHTML)),
+    limpo(corpoDaFolha(a).innerHTML).slice(0, 140));
+  checar('e continua sendo editavel e apagavel',
+    a.dom.porId('edit-salvar') !== null && a.dom.porId('edit-apagar') !== null);
+  linha(idMao.id).click();
+  checar('a folha da digitada a mao nao diz isso',
+    !/conta fixa/i.test(limpo(corpoDaFolha(a).innerHTML)),
+    limpo(corpoDaFolha(a).innerHTML).slice(0, 140));
+}
+
 function testarFolhaDeEdicao() {
   grupo('tocar num lancamento abre a edicao');
   const a = carregarApp();
@@ -1897,6 +1939,7 @@ function main() {
   testarFixaInutilizavel();
   testarMaterializarNaAbertura();
   testarImportarBackupTorto();
+  testarMarcaDaContaFixa();
   testarFolhaDeEdicao();
   testarSalvarSoOQueMudou();
   testarRecusasNaFolha();
