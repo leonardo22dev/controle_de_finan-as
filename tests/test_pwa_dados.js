@@ -1338,7 +1338,11 @@ function testarMaterializar() {
     categoria: 'assinaturas', descricao: 'netflix', diaDoMes: 5,
     inicioEm: '2026-12-01', contaId: quitada.cartao });
   const criadosNaPaga = quitada.D.materializarRecorrencias('2026-12-20');
-  const netflix = quitada.D.obterLancamento(criadosNaPaga[0]);
+  /* `|| {}`: sem a guarda, uma regressao que nao lance nada aqui relata a
+     primeira falha e depois aborta a suite inteira num TypeError, em vez de
+     relatar o resto. O {} nao afrouxa nada — undefined nao e null nem a data
+     esperada, entao cada checagem continua falhando pelo nome dela. */
+  const netflix = quitada.D.obterLancamento(criadosNaPaga[0]) || {};
   checar('a fixa do mes da fatura paga e lancada mesmo assim',
     criadosNaPaga.length === 1 && netflix.data === '2026-12-05',
     JSON.stringify(criadosNaPaga));
@@ -1362,7 +1366,7 @@ function testarMaterializar() {
 
   // E o mes seguinte, cuja fatura nao foi paga, sai UMA vez e no cartao.
   const criadosDepois = quitada.D.materializarRecorrencias('2027-01-20');
-  const janeiro = quitada.D.obterLancamento(criadosDepois[0]);
+  const janeiro = quitada.D.obterLancamento(criadosDepois[0]) || {};
   checar('o mes seguinte sai uma vez so', criadosDepois.length === 1,
     String(criadosDepois.length));
   checar('e vai para o cartao, na fatura dele',
