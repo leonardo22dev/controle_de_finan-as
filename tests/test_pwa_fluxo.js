@@ -1045,6 +1045,33 @@ function testarContaDeIdTorto() {
     a.D.estado().lancamentos.map((l) => l.contaId).join() === 'a"b');
 }
 
+function testarContaSemId() {
+  grupo('conta de backup sem id');
+  for (const [caso, extra] of [['sem id', {}], ['id null', { id: null }]]) {
+    let perguntas = 0;
+    const a = carregarApp({ hoje: '2026-03-15',
+      confirmar: () => { perguntas++; return true; } });
+    a.D.substituir({ versao: 3, lancamentos: [], orcamentos: [], recorrencias: [],
+      contas: [{ ...extra, nome: 'Antiga', tipo: 'corrente',
+        saldoInicialCentavos: 0 }] });
+    abrirFixas(a);
+    a.dom.digitar('fixa-descricao', 'luz');
+    a.dom.digitar('fixa-valor', '100');
+    a.dom.digitar('fixa-dia', '1');
+    a.dom.digitar('fixa-conta',
+      a.dom.porId('fixa-conta').querySelectorAll('option')[1].value);
+    a.dom.clicar('fixa-criar');
+    // Nem com conta null: a pessoa escolheu uma conta.
+    checar(`${caso}: a fixa nao e criada`, a.D.recorrencias(true).length === 0,
+      JSON.stringify(a.D.recorrencias(true)));
+    checar(`${caso}: nada e lancado nem perguntado`,
+      a.D.estado().lancamentos.length === 0 && perguntas === 0);
+    const erro = a.dom.porId('fixa-erro');
+    checar(`${caso}: o erro aparece e fala da conta`,
+      erro.hidden === false && /conta/i.test(erro.textContent), erro.textContent);
+  }
+}
+
 function testarPerguntaRetroativa() {
   grupo('o mes corrente ja foi lancado?');
 
@@ -1249,6 +1276,7 @@ function main() {
   testarCromoConfianca();
   testarContasFixas();
   testarContaDeIdTorto();
+  testarContaSemId();
   testarPerguntaRetroativa();
   testarPausarERemover();
   testarFixaInutilizavel();

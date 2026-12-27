@@ -1241,6 +1241,13 @@ function salvarFixa() {
     return falhar('O dia do mês precisa ser um número de 1 a 31.');
   }
 
+  // Conta de backup sem id: seguir gravaria "sem conta" calado, e todo mês o
+  // gasto sairia sem a conta que a pessoa escolheu.
+  const escolhida = conta ? D.obterConta(conta) : null;
+  if (conta && (!escolhida || escolhida.id === null || escolhida.id === undefined)) {
+    return falhar('Essa conta veio com defeito do backup. Escolha outra ou "sem conta".');
+  }
+
   const hoje = isoHoje();
   const competencia = hoje.slice(0, 7);
   const [ano, mes, dia] = hoje.split('-').map(Number);
@@ -1259,7 +1266,7 @@ function salvarFixa() {
       descricao,
       categoria: $('#fixa-categoria').value || 'outros',
       // O id como está na conta: um de backup pode não ser número.
-      contaId: conta ? D.obterConta(conta).id : null,
+      contaId: escolhida ? escolhida.id : null,
       // Do começo do mês: assim o mês corrente conta, e nenhum anterior.
       inicioEm: `${competencia}-01`,
       // Gravada já na criação: corrigir depois abriria espaço para o
