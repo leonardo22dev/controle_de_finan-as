@@ -2910,6 +2910,46 @@ function testarAbaParada() {
     valorCentavos: 900, diaDoMes: 1, inicioEm: '2026-01-01' }));
   checar('o ouvinte não grava nem com conta fixa por lançar', vezes === 0, String(vezes));
 
+  /* A folha de edição também é uma foto: o que a pessoa mudou se mede contra o
+     que foi desenhado, não contra o registro que o evento releu. */
+  const e = duas();
+  const conta = e.parada.D.criarConta({ nome: 'Nubank', tipo: 'corrente' });
+  const [id] = e.parada.D.registrar({ tipo: 'gasto', valorCentavos: 1000,
+    categoria: 'mercado', descricao: 'feira', data: e.parada.isoHoje(), contaId: null });
+  e.parada.renderizar();
+  abrirLinha(e.parada, 'feira');
+  e.outra.D.editar(id, { valorCentavos: 7000, categoria: 'lazer',
+    data: '2026-03-09', contaId: conta });
+  e.parada.disparar('storage', { key: CHAVE });
+  e.parada.dom.digitar('edit-descricao', 'feira livre');
+  e.parada.dom.clicar('edit-salvar');
+  e.outra.D.recarregar();
+  const salvo = e.outra.D.obterLancamento(id);
+  const visto = JSON.stringify(salvo);
+  checar('salvar a folha grava o campo que a pessoa mudou',
+    salvo.descricao === 'feira livre', visto);
+  checar('e não desfaz o valor que a outra aba mudou',
+    salvo.valorCentavos === 7000, visto);
+  checar('nem a categoria', salvo.categoria === 'lazer', visto);
+  checar('nem a data', salvo.data === '2026-03-09', visto);
+  checar('nem a conta', salvo.contaId === conta, visto);
+
+  // O inverso cobre a descrição, que acima era o campo mexido.
+  const f = duas();
+  const [outroId] = f.parada.D.registrar({ tipo: 'gasto', valorCentavos: 1000,
+    categoria: 'mercado', descricao: 'feira', data: f.parada.isoHoje(), contaId: null });
+  f.parada.renderizar();
+  abrirLinha(f.parada, 'feira');
+  f.outra.D.editar(outroId, { descricao: 'sacolão' });
+  f.parada.disparar('storage', { key: CHAVE });
+  f.parada.dom.digitar('edit-valor', '25,00');
+  f.parada.dom.clicar('edit-salvar');
+  f.outra.D.recarregar();
+  const outroSalvo = f.outra.D.obterLancamento(outroId);
+  checar('nem a descrição, quando a pessoa mudou só o valor',
+    outroSalvo.descricao === 'sacolão' && outroSalvo.valorCentavos === 2500,
+    JSON.stringify(outroSalvo));
+
   // O formulário aberto foi desenhado com o acervo de quando abriu.
   const abrirOrcamentos = (preparar) => {
     const d = duas();

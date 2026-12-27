@@ -1708,9 +1708,9 @@ function confirmarTransferencia() {
 
 /* ----------------------------------------------------- corrigir lançamento */
 
-/* O que cada campo da folha mostra. Serve para montá-la e, ao salvar, para
-   saber o que a pessoa mudou: só isso vai ao editar. Reenviar a data ou a
-   conta de sempre recalcularia a fatura com o fechamento de hoje. */
+/* O que cada campo da folha mostra. Vai também no `data-inicial` de cada um,
+   para o salvar saber o que a pessoa mudou: só isso vai ao editar. Reenviar a
+   data ou a conta de sempre recalcularia a fatura com o fechamento de hoje. */
 function camposDaFolha(l) {
   return {
     valor: Number.isInteger(l.valorCentavos)
@@ -1786,26 +1786,31 @@ function camposEditaveis(l) {
     <label class="campo">
       <span>Descrição</span>
       <input id="edit-descricao" type="text" autocomplete="off"
+             data-inicial="${escaparAtributo(atual.descricao)}"
              value="${escaparAtributo(atual.descricao)}">
     </label>
     <label class="campo">
       <span>Categoria</span>
-      <select id="edit-categoria">${categorias
+      <select id="edit-categoria"
+              data-inicial="${escaparAtributo(atual.categoria)}">${categorias
     .map((c) => opcao(c, Parser.ROTULOS[c] || c, atual.categoria)).join('')}</select>
     </label>
     ${trava ? `<p class="form-dica">${trava}</p>` : ''}
     <label class="campo">
       <span>Valor</span>
       <input id="edit-valor" type="text" inputmode="decimal"
+             data-inicial="${escaparAtributo(atual.valor)}"
              value="${escaparAtributo(atual.valor)}"${travado}>
     </label>
     <label class="campo">
       <span>Data</span>
-      <input id="edit-data" type="date" value="${escaparAtributo(atual.data)}"${travado}>
+      <input id="edit-data" type="date" value="${escaparAtributo(atual.data)}"
+             data-inicial="${escaparAtributo(atual.data)}"${travado}>
     </label>
     <label class="campo">
       <span>Conta</span>
-      <select id="edit-conta"${travado}>${opcao('', 'sem conta', atual.conta)}${contas
+      <select id="edit-conta" data-inicial="${escaparAtributo(atual.conta)}"
+              ${travado}>${opcao('', 'sem conta', atual.conta)}${contas
     .map((c) => opcao(c.id, c.nome, atual.conta)).join('')}${sumida}</select>
     </label>
     <div class="form-erro" id="edit-erro" role="alert" hidden></div>
@@ -1825,12 +1830,14 @@ function formEditar(id) {
 function salvarEdicao(id) {
   const erro = $('#edit-erro');
   const falhar = (mensagem) => { erro.textContent = mensagem; erro.hidden = false; };
-  const l = D.obterLancamento(id);
-  if (!l) return falhar('Esse lançamento não existe mais.');
+  if (!D.obterLancamento(id)) return falhar('Esse lançamento não existe mais.');
 
-  const antes = camposDaFolha(l);
+  /* Contra o que foi desenhado, nunca contra o registro de agora: o ouvinte de
+     `storage` o relê com a folha aberta, e o que a outra aba mudou pareceria
+     mudado aqui e voltaria ao valor velho. */
   const campo = (nome) => $(`#edit-${nome}`);
-  const mudou = (nome) => !campo(nome).disabled && campo(nome).value !== antes[nome];
+  const mudou = (nome) => !campo(nome).disabled
+    && campo(nome).value !== campo(nome).dataset.inicial;
 
   // Chave ausente não mexe: só entra o que a pessoa mudou.
   const campos = {};
