@@ -485,6 +485,26 @@ def pausar_recorrencia(recorrencia_id: int, usuario_id: int) -> bool:
         return cur.rowcount > 0
 
 
+def existe_lancamento_de_recorrencia(
+    recorrencia_id: int, usuario_id: int, ocorrido_em: str
+) -> bool:
+    """Ja existe o lancamento desta conta fixa nesta data?
+
+    Para uma recorrencia o `ocorrido_em` E o vencimento daquele mes, entao o
+    par (recorrencia, data) identifica a competencia sem precisar de coluna
+    nova. E assim que `materializar_recorrencias` cumpre a promessa de ser
+    idempotente mesmo quando o marcador ficou para tras.
+    """
+    with conectar() as conn:
+        linha = conn.execute(
+            "SELECT 1 FROM lancamentos"
+            " WHERE recorrencia_id = ? AND usuario_id = ? AND ocorrido_em = ?"
+            " LIMIT 1",
+            (recorrencia_id, usuario_id, ocorrido_em),
+        ).fetchone()
+    return linha is not None
+
+
 def marcar_competencia(
     recorrencia_id: int, usuario_id: int, competencia: str
 ) -> None:

@@ -165,10 +165,12 @@ def pagar_fatura(
 def materializar_recorrencias(usuario_id: int, ate: date) -> list[int]:
     """Cria os lançamentos das contas fixas que já venceram até `ate`.
 
-    **Idempotente por construção.** Cada recorrência guarda a última
-    *competência* (AAAA-MM) materializada, não a última data. A próxima
-    execução começa no mês seguinte a essa competência, então rodar duas vezes
-    no mesmo dia não acha nada pendente — e o aluguel não é lançado em dobro.
+    **Idempotente por construção, inclusive depois de uma falha.** Cada
+    recorrência guarda a última *competência* (AAAA-MM) materializada, e a
+    próxima execução começa no mês seguinte — mas o marcador sozinho não basta,
+    porque ele e o lançamento são dois writes separados. Antes de criar
+    qualquer mês, perguntamos ao banco se aquele mês já está lá. Então nem um
+    marcador atrasado nem uma execução interrompida lançam o aluguel em dobro.
 
     Chamar isto é barato e seguro: pode rodar a cada mensagem do bot, a cada
     abertura do app, ou num agendador.
@@ -185,8 +187,6 @@ def materializar_recorrencias(usuario_id: int, ate: date) -> list[int]:
         else:
             ano, mes = inicio.year, inicio.month
 
-        competencia_final = r["ultima_competencia"]
-
         while (ano, mes) <= (ate.year, ate.month):
             dia = regras.dia_valido(ano, mes, r["dia_do_mes"])
             vence = date(ano, mes, dia)
@@ -198,7 +198,16 @@ def materializar_recorrencias(usuario_id: int, ate: date) -> list[int]:
             if fim is not None and vence > fim:
                 break
 
-            if vence >= inicio:
+            # A idempotência NÃO pode depender só do marcador. `registrar()`
+            # grava e commita cada mês na hora; o marcador anda num segundo
+            # write. Uma exceção entre os dois deixava o mês gravado e
+            # "pendente" ao mesmo tempo, e a execução seguinte lançava o
+            # aluguel de novo — com o bot chamando isto a cada mensagem.
+            # Perguntar ao banco o que já está lá é o que torna a promessa do
+            # docstring verdadeira sob falha, e não só no caminho feliz.
+            if vence >= inicio and not db.existe_lancamento_de_recorrencia(
+                r["id"], usuario_id, vence.isoformat()
+            ):
                 criados.extend(
                     registrar(
                         usuario_id,
@@ -213,11 +222,10 @@ def materializar_recorrencias(usuario_id: int, ate: date) -> list[int]:
                     )
                 )
 
-            competencia_final = f"{ano:04d}-{mes:02d}"
+            # O marcador anda junto com o mês, não depois do laço inteiro:
+            # assim ele nunca descreve um estado que não existe no banco.
+            db.marcar_competencia(r["id"], usuario_id, f"{ano:04d}-{mes:02d}")
             ano, mes = regras.somar_meses(ano, mes, 1)
-
-        if competencia_final != r["ultima_competencia"]:
-            db.marcar_competencia(r["id"], usuario_id, competencia_final)
 
     return criados
 

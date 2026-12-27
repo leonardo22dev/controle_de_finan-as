@@ -652,6 +652,61 @@ def testar_recorrencias() -> None:
         checar("abril cria so um", len(novos) == 1, str(len(novos)))
 
 
+def testar_recorrencia_apos_falha() -> None:
+    """Marcador parado nao pode fazer o aluguel ser lancado duas vezes.
+
+    `registrar()` grava e commita cada mes na hora, e `marcar_competencia` so
+    anda depois do laco inteiro. Uma excecao entre os dois deixa os
+    lancamentos salvos com o marcador onde estava — e a execucao seguinte acha
+    os mesmos meses "pendentes" outra vez. O docstring de
+    `materializar_recorrencias` promete "idempotente por construcao": e esta a
+    falha que a promessa tem de aguentar, porque o bot chama isto a cada
+    mensagem.
+    """
+    print(NL + "[conta fixa depois de uma falha]")
+    with tempfile.TemporaryDirectory() as tmp:
+        uid, cc, _ = _cenario(tmp)
+
+        rid = db.criar_recorrencia(
+            uid, "gasto", 150000, "moradia", "aluguel",
+            conta_id=cc, dia_do_mes=5, inicio_em="2026-01-05",
+        )
+        criados = lancamentos.materializar_recorrencias(uid, date(2026, 3, 31))
+        checar("materializa os tres meses", len(criados) == 3, str(len(criados)))
+
+        # Exatamente o que a falha deixa para tras: as linhas gravadas e
+        # commitadas, o marcador no lugar de antes.
+        with db.conectar() as conn:
+            conn.execute(
+                "UPDATE recorrencias SET ultima_competencia = NULL WHERE id = ?",
+                (rid,),
+            )
+
+        de_novo = lancamentos.materializar_recorrencias(uid, date(2026, 3, 31))
+        checar("com o marcador parado, nao relanca nada",
+               de_novo == [], str(de_novo))
+
+        total = db.total_periodo(uid, "gasto", "2026-01-01", "2026-03-31")
+        checar("o aluguel continua somando uma vez por mes",
+               total == 450000, str(total))
+
+        with db.conectar() as conn:
+            linhas = conn.execute(
+                "SELECT ocorrido_em, COUNT(*) c FROM lancamentos"
+                " WHERE recorrencia_id = ? GROUP BY ocorrido_em"
+                " HAVING c > 1",
+                (rid,),
+            ).fetchall()
+        checar("e nenhum mes tem linha repetida",
+               linhas == [], str([tuple(x) for x in linhas]))
+
+        # O marcador tambem volta a contar a verdade, senao toda execucao
+        # seguinte varre meses que ja estao gravados.
+        r = db.listar_recorrencias(uid)[0]
+        checar("o marcador se reconcilia com o que esta gravado",
+               r["ultima_competencia"] == "2026-03", str(r["ultima_competencia"]))
+
+
 def testar_recorrencia_dia_curto() -> None:
     print(NL + "[conta fixa no dia 31]")
     with tempfile.TemporaryDirectory() as tmp:
@@ -1274,6 +1329,7 @@ def main() -> int:
     testar_fatura_e_pagamento()
     testar_faturas_em_aberto()
     testar_recorrencias()
+    testar_recorrencia_apos_falha()
     testar_recorrencia_dia_curto()
     testar_recorrencia_limites()
     testar_recorrencia_no_cartao()
