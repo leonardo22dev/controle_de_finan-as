@@ -151,7 +151,12 @@
           descricao: texto(l.descricao) || 'sem descrição',
           contaId: l.contaId ?? null,
           contaDestinoId: l.contaDestinoId ?? null,
-          faturaEm: l.faturaEm ?? null,
+          /* Texto porque faturasEmAberto() e renderFaturas() ordenam por
+             localeCompare nele: um {} aqui derruba o cartão de faturas inteiro
+             e, no atalho da v3, mata a abertura seguinte. Degradar para "sem
+             fatura" é a degradação que o arquivo já nomeia — a compra continua
+             contando no mês e pendurada no saldo do cartão. */
+          faturaEm: typeof l.faturaEm === 'string' ? l.faturaEm : null,
           parcelaGrupo: l.parcelaGrupo ?? null,
           parcelaNum: l.parcelaNum ?? null,
           parcelaTotal: l.parcelaTotal ?? null,

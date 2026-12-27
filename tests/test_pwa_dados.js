@@ -395,6 +395,40 @@ function testarSaneamentoDoAcervo() {
     idComAspas.estado().lancamentos[0].id === 'x"y',
     String(idComAspas.estado().lancamentos[0].id));
 
+  /* `faturaEm` que nao e texto: faturasEmAberto() e renderFaturas() ordenam
+     por localeCompare nele, entao um {} ali derruba o cartao de faturas e,
+     pelo atalho da v3, mata o app na abertura seguinte — a assinatura exata da
+     Critica, so que pelo campo da fatura.
+     Os dois valores sao DISTINTOS de proposito: um sort de um elemento so
+     nunca chama o comparador, e a fixture passaria com o defeito no lugar. */
+  const faturas = (D, id) => {
+    try { return D.faturasEmAberto(id); }
+    catch (e) { return `ESTOUROU: ${e.message}`; }
+  };
+  const faturaTorta = pelaImportacao({ versao: 3, orcamentos: [],
+    recorrencias: [], contas: [{ ...conta, nome: 'Cartao', tipo: 'cartao' }],
+    lancamentos: [{ ...bom, id: 1, faturaEm: {} },
+      { ...bom, id: 2, faturaEm: [] }] });
+  checar('faturaEm que nao e texto vira "sem fatura"',
+    faturaTorta.estado().lancamentos.every((l) => l.faturaEm === null),
+    JSON.stringify(faturaTorta.estado().lancamentos.map((l) => l.faturaEm)));
+  checar('e as faturas em aberto saem sem estourar',
+    Array.isArray(faturas(faturaTorta, 5)), String(faturas(faturaTorta, 5)));
+  // Degradar para "sem fatura" nao tira a compra do mes nem do saldo do cartao.
+  checar('os dois lancamentos continuam contando no mes',
+    soma(faturaTorta) === 10000, String(soma(faturaTorta)));
+  checar('e continuam pendurados no cartao',
+    saldo(faturaTorta, 5) === 90000, String(saldo(faturaTorta, 5)));
+  // Texto fica como veio: e por ele que a fatura se acha.
+  const faturaBoa = pelaImportacao({ versao: 3, orcamentos: [],
+    recorrencias: [], contas: [{ ...conta, nome: 'Cartao', tipo: 'cartao' }],
+    lancamentos: [{ ...bom, id: 1, faturaEm: '2026-12-17' },
+      { ...bom, id: 2, faturaEm: '2026-11-17' }] });
+  checar('faturaEm de texto fica como veio, e ordenado',
+    faturas(faturaBoa, 5).length === 2
+    && faturas(faturaBoa, 5)[0].faturaEm === '2026-11-17',
+    JSON.stringify(faturas(faturaBoa, 5)));
+
   /* Categoria e descricao ausentes apareceriam como "undefined" na lista e
      numa linha propria do grafico de categorias. */
   const semNomes = pelaImportacao({ versao: 3, contas: [], orcamentos: [],

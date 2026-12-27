@@ -1338,6 +1338,37 @@ function testarImportarBackupTorto() {
       && (b.dom.clicar('fab'), b.dom.porId('folha').hidden === false),
       b.erro || 'folha fechada');
   }
+
+  /* `faturaEm` que nao e texto num gasto de cartao: a mesma assinatura, agora
+     pelo campo da fatura. renderFaturas() ordena por localeCompare nele e o
+     desenho e desprotegido de proposito, entao sem saneamento o aviso vira
+     "Arquivo invalido" com o acervo JA gravado — e toda abertura seguinte
+     morre antes de qualquer ouvinte, nem Exportar sobra.
+     Duas compras de proposito: um sort de um elemento so nunca chama o
+     comparador, e este teste passaria com o defeito no lugar. */
+  const cartao = { id: 9, nome: 'Cartao', tipo: 'cartao', saldoInicialCentavos: 0,
+    diaFechamento: 10, diaVencimento: 17, limiteCentavos: null, arquivada: false };
+  const disco = armazenamentoFalso();
+  const comFatura = abrir(disco);
+  comFatura.dom.clicar('menu-btn');
+  comFatura.dom.clicar('importar');
+  const campoFatura = comFatura.dom.porId('arquivo');
+  campoFatura.files = [{ texto: JSON.stringify({ versao: 3, orcamentos: [],
+    recorrencias: [], contas: [cartao],
+    lancamentos: [{ ...bom, id: 1, contaId: 9, descricao: 'tenis', faturaEm: {} },
+      { ...bom, id: 2, contaId: 9, descricao: 'livro', faturaEm: [] }] }) }];
+  campoFatura.dispatchEvent('change');
+
+  checar('faturaEm torto: a importacao nao reclama de arquivo invalido',
+    comFatura.avisos.length === 0, comFatura.avisos.join(' | '));
+  checar('faturaEm torto: as duas compras aparecem na tela',
+    naTela(comFatura, 'recentes-conteudo').includes('tenis')
+    && naTela(comFatura, 'recentes-conteudo').includes('livro'),
+    naTela(comFatura, 'recentes-conteudo').slice(0, 160));
+  const reaberto = abrir(disco);
+  checar('faturaEm torto: e o aparelho abre de novo com o que foi importado',
+    naTela(reaberto, 'recentes-conteudo').includes('tenis'),
+    naTela(reaberto, 'recentes-conteudo').slice(0, 160));
 }
 
 /* Qual dos dois apagar. O anti-objetivo da spec tem duas oracoes — "destroi a
