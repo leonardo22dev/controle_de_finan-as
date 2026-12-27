@@ -119,7 +119,7 @@ function testarMigracaoV3() {
     versao: 2, contas: [], orcamentos: [],
     lancamentos: [{ id: 1, tipo: 'gasto', valorCentavos: 5000, categoria: 'mercado',
       descricao: 'feira', data: '2026-11-10', contaId: null, contaDestinoId: null,
-      faturaEm: null, parcelaGrupo: null, parcelaNum: null, parcelaTotal: null }],
+      faturaEm: '2026-12-05', parcelaGrupo: 'pabc', parcelaNum: 2, parcelaTotal: 3 }],
   };
   const D = criarDados(armazenamentoFalso({ [CHAVE]: JSON.stringify(v2) }));
   const e = D.estado();
@@ -127,7 +127,14 @@ function testarMigracaoV3() {
   checar('ganha recorrencias vazio', Array.isArray(e.recorrencias) && e.recorrencias.length === 0);
   checar('nao perde o lancamento', e.lancamentos.length === 1);
   checar('lancamento antigo ganha recorrenciaId nulo', e.lancamentos[0].recorrenciaId === null);
-  checar('nao mexe no que ja existia', e.lancamentos[0].valorCentavos === 5000);
+  // So campos que TEM padrao na migracao pegam o `...l` fora de ordem;
+  // valorCentavos sobreviveria de qualquer jeito.
+  const antigo = e.lancamentos[0];
+  checar('nao mexe no que ja existia',
+    antigo.valorCentavos === 5000 && antigo.faturaEm === '2026-12-05'
+      && antigo.parcelaGrupo === 'pabc' && antigo.parcelaNum === 2
+      && antigo.parcelaTotal === 3,
+    JSON.stringify(antigo));
 
   // Acervo v1 (sem contas) tem de atravessar as duas migracoes de uma vez.
   const v1 = { lancamentos: [{ id: 1, tipo: 'gasto', valorCentavos: 100,
@@ -138,9 +145,25 @@ function testarMigracaoV3() {
   checar('v1 ganha recorrenciaId', D1.estado().lancamentos[0].recorrenciaId === null);
 
   // Acervo ja em v3 nao e reescrito.
-  const v3 = { versao: 3, contas: [], orcamentos: [], recorrencias: [], lancamentos: [] };
+  const v3 = {
+    versao: 3, contas: [], orcamentos: [],
+    recorrencias: [{ id: 7, descricao: 'aluguel', valorCentavos: 90000 }],
+    lancamentos: [{ ...v2.lancamentos[0], recorrenciaId: 7 }],
+  };
   const D3 = criarDados(armazenamentoFalso({ [CHAVE]: JSON.stringify(v3) }));
-  checar('v3 passa intacto', D3.estado().versao === 3);
+  checar('v3 passa intacto', JSON.stringify(D3.estado()) === JSON.stringify(v3),
+    JSON.stringify(D3.estado()));
+
+  // Quando a migracao roda de fato (restaurar um backup marcado como antigo),
+  // o que ja havia de recorrencia tambem tem de sobreviver.
+  const D5 = criarDados(armazenamentoFalso());
+  D5.substituir(JSON.parse(JSON.stringify({ ...v3, versao: 2 })));
+  checar('migracao preserva recorrencias',
+    JSON.stringify(D5.estado().recorrencias) === JSON.stringify(v3.recorrencias),
+    JSON.stringify(D5.estado().recorrencias));
+  checar('migracao preserva recorrenciaId',
+    D5.estado().lancamentos[0].recorrenciaId === 7,
+    String(D5.estado().lancamentos[0].recorrenciaId));
 
   // registrar() carrega o campo.
   const D4 = criarDados(armazenamentoFalso());
