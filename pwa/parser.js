@@ -6,6 +6,9 @@ const CATEGORIAS_GASTO = [
   'educacao', 'lazer', 'compras', 'servicos', 'assinaturas', 'outros',
 ];
 
+// Espelha CATEGORIAS_RECEITA de app/db.py.
+const CATEGORIAS_RECEITA = ['salario', 'freelance', 'vendas', 'rendimentos', 'outros'];
+
 const ROTULOS = {
   alimentacao: 'Alimentação', mercado: 'Mercado', transporte: 'Transporte',
   moradia: 'Moradia', saude: 'Saúde', educacao: 'Educação', lazer: 'Lazer',
@@ -368,5 +371,6 @@ window.Parser = {
   interpretar, extrairValores, detectarCategoria, detectarData,
   detectarPeriodo, dividirLancamentos, paraNumero, semAcento,
   detectarParcelas, detectarConta,
-  PALAVRAS_GASTO, PALAVRAS_RECEITA, CATEGORIAS_GASTO, ROTULOS, ICONES,
+  PALAVRAS_GASTO, PALAVRAS_RECEITA, CATEGORIAS_GASTO, CATEGORIAS_RECEITA,
+  ROTULOS, ICONES,
 };

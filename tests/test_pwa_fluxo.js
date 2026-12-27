@@ -1350,8 +1350,11 @@ function testarFolhaDeEdicao() {
   const pagar = f.dom.document.querySelector('.btn-pagar');
   checar('o botao Pagar existe', pagar !== null);
   if (pagar) pagar.click();
+  // O título denuncia a folha de edição passando por cima da de pagamento.
   checar('o botao Pagar ainda abre o pagamento',
-    f.dom.porId('pagar-confirmar') !== null);
+    f.dom.porId('pagar-confirmar') !== null
+    && f.dom.porId('folha-form-titulo').textContent === 'Pagar fatura',
+    f.dom.porId('folha-form-titulo').textContent);
 }
 
 /* Abre a folha pela linha que mostra esta descricao. */
@@ -1549,7 +1552,35 @@ function testarCategoriasDaFolha() {
     a.dom.porId('edit-categoria').value === 'pets',
     a.dom.porId('edit-categoria').value);
   a.dom.clicar('edit-salvar');
-  checar('salvar sem mexer preserva', a.D.obterLancamento(id).categoria === 'pets');
+  // Recusado, a folha ficaria aberta com a categoria igualmente intacta.
+  checar('salvar sem mexer fecha a folha', a.dom.porId('folha-form').hidden === true,
+    erroDaFolha(a));
+  checar('e preserva a categoria', a.D.obterLancamento(id).categoria === 'pets');
+}
+
+function testarContaSemIdNaEdicao() {
+  grupo('editar para uma conta de backup sem id');
+  for (const [caso, extra] of [['sem id', {}], ['id null', { id: null }]]) {
+    const a = carregarApp({ hoje: '2026-03-20' });
+    a.D.substituir({ versao: 3, orcamentos: [], recorrencias: [],
+      contas: [{ ...extra, nome: 'Antiga', tipo: 'corrente',
+        saldoInicialCentavos: 0 }],
+      lancamentos: [{ id: 1, tipo: 'gasto', valorCentavos: 500,
+        categoria: 'outros', descricao: 'torto', data: '2026-03-06',
+        contaId: null }] });
+    a.renderizar();
+    const antes = copia(a, 1);
+
+    abrirLinha(a, 'torto');
+    a.dom.digitar('edit-descricao', 'outra');
+    a.dom.digitar('edit-conta',
+      a.dom.porId('edit-conta').querySelectorAll('option')[1].value);
+    a.dom.clicar('edit-salvar');
+    checar(`${caso}: o erro fala da conta`, /conta veio com defeito/.test(erroDaFolha(a)),
+      erroDaFolha(a));
+    checar(`${caso}: nada e gravado e a folha fica`,
+      copia(a, 1) === antes && a.dom.porId('folha-form').hidden === false, copia(a, 1));
+  }
 }
 
 function testarIdComAspasNaLinha() {
@@ -1613,6 +1644,7 @@ function main() {
   testarParcelaNaFolha();
   testarCategoriasDaFolha();
   testarIdComAspasNaLinha();
+  testarContaSemIdNaEdicao();
 
   console.log('\n' + '='.repeat(60));
   if (falhas.length) {

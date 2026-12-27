@@ -1226,6 +1226,17 @@ function formFixas() {
     ${lista}`;
 }
 
+/* A conta escolhida num select de conta; '' é "sem conta" e dá null. Conta de
+   backup sem id gravaria "sem conta" calado, e por isso é recusada. */
+function contaDoSelect(valor) {
+  if (!valor) return null;
+  const conta = D.obterConta(valor);
+  if (!conta || conta.id === null || conta.id === undefined) {
+    throw new Error('Essa conta veio com defeito do backup. Escolha outra ou "sem conta".');
+  }
+  return conta;
+}
+
 function salvarFixa() {
   const erro = $('#fixa-erro');
   const falhar = (mensagem) => { erro.textContent = mensagem; erro.hidden = false; };
@@ -1243,11 +1254,11 @@ function salvarFixa() {
     return falhar('O dia do mês precisa ser um número de 1 a 31.');
   }
 
-  // Conta de backup sem id: seguir gravaria "sem conta" calado, e todo mês o
-  // gasto sairia sem a conta que a pessoa escolheu.
-  const escolhida = conta ? D.obterConta(conta) : null;
-  if (conta && (!escolhida || escolhida.id === null || escolhida.id === undefined)) {
-    return falhar('Essa conta veio com defeito do backup. Escolha outra ou "sem conta".');
+  let escolhida;
+  try {
+    escolhida = contaDoSelect(conta);
+  } catch (e) {
+    return falhar(e.message);
   }
 
   const hoje = isoHoje();
@@ -1352,9 +1363,6 @@ function confirmarPagamento(cartaoId, faturaEm) {
 
 /* ----------------------------------------------------- corrigir lançamento */
 
-// Espelha CATEGORIAS_RECEITA de app/db.py.
-const CATEGORIAS_RECEITA = ['salario', 'freelance', 'vendas', 'rendimentos', 'outros'];
-
 /* O que cada campo da folha mostra. Serve para montá-la e, ao salvar, para
    saber o que a pessoa mudou: só isso vai ao editar. Reenviar a data ou a
    conta de sempre recalcularia a fatura com o fechamento de hoje. */
@@ -1412,7 +1420,8 @@ function camposEditaveis(l) {
 
   // A categoria e a conta atuais entram mesmo fora da lista (backup, conta
   // arquivada): sem a opção, o select marcaria outra e o salvar a trocaria.
-  const categorias = [...(l.tipo === 'receita' ? CATEGORIAS_RECEITA : Parser.CATEGORIAS_GASTO)];
+  const categorias = [...(l.tipo === 'receita'
+    ? Parser.CATEGORIAS_RECEITA : Parser.CATEGORIAS_GASTO)];
   if (!categorias.includes(atual.categoria)) categorias.push(atual.categoria);
 
   const contas = D.contas(true)
@@ -1485,17 +1494,12 @@ function salvarEdicao(id) {
     if (!campo('data').value) return falhar('Informe a data.');
     if (mudou('data')) campos.data = campo('data').value;
   }
-  if (mudou('conta')) {
-    const valor = campo('conta').value;
-    const conta = valor ? D.obterConta(valor) : null;
-    // Conta de backup sem id gravaria "sem conta" calado.
-    if (valor && (!conta || conta.id === null || conta.id === undefined)) {
-      return falhar('Essa conta veio com defeito do backup. Escolha outra ou "sem conta".');
-    }
-    campos.contaId = conta ? conta.id : null;
-  }
 
   try {
+    if (mudou('conta')) {
+      const conta = contaDoSelect(campo('conta').value);
+      campos.contaId = conta ? conta.id : null;
+    }
     D.editar(id, campos);
   } catch (e) {
     return falhar(e.message);
@@ -1605,8 +1609,9 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#folha-form').addEventListener('click', (e) => {
     // closest: no toque sobre o ícone, o alvo é o svg e não o botão.
     const apagar = e.target.closest('#edit-apagar');
+    const salvarBotao = e.target.closest('#edit-salvar');
     if (apagar) apagarPorId(apagar.dataset.id);
-    else if (e.target.id === 'edit-salvar') salvarEdicao(e.target.dataset.id);
+    else if (salvarBotao) salvarEdicao(salvarBotao.dataset.id);
     else if (e.target.id === 'conta-criar') salvarConta();
     else if (e.target.id === 'orc-salvar') salvarOrcamentos();
     else if (e.target.id === 'fixa-criar') salvarFixa();

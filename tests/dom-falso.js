@@ -46,7 +46,9 @@ function criarElemento(tag, atributos, dono) {
   };
 
   /* Select sem escolha feita: o navegador dá a opção `selected`, senão a
-     primeira. Só depois de escrito o `value` passa a valer o que foi escrito. */
+     primeira. Só depois de escrito o `value` passa a valer o que foi escrito.
+     Diferença do navegador: o setter aceita um valor que nenhuma opção tem,
+     onde o navegador deixaria ''. Nenhum teste pode se apoiar nisso. */
   if (el.tagName === 'SELECT') {
     let escolhido = null;
     Object.defineProperty(el, 'value', {
