@@ -1688,8 +1688,8 @@ function testarDuasAbas() {
     // O aviso no console é esperado; calado para a saída da bateria ficar limpa.
     const erro = console.error;
     console.error = () => {};
-    aba.registrar(gasto(2000));
-    console.error = erro;
+    try { aba.registrar(gasto(2000)); }
+    finally { console.error = erro; }
     checar(rotulo + ': a memória é mantida',
       igual(valores(aba.estado().lancamentos), [1000, 2000]),
       JSON.stringify(valores(aba.estado().lancamentos)));
@@ -1751,6 +1751,108 @@ function testarDuasAbas() {
   criarDados(arm10).materializarRecorrencias('2026-03-20');
   checar('fixa sem pendência não grava', gravacoes10.vezes === 0,
     String(gravacoes10.vezes));
+
+  // Daqui para baixo, o resto do acervo. A aba que abre primeiro é a velha.
+  const duas = (preparar) => {
+    const a = armazenamentoFalso();
+    const feito = preparar ? preparar(criarDados(a)) : undefined;
+    return { a, velha: criarDados(a), outra: criarDados(a), feito };
+  };
+  const conta = (nome) => ({ nome, tipo: 'corrente' });
+  const fixa = (descricao) => ({ descricao, valorCentavos: 900, diaDoMes: 5,
+    inicioEm: '2026-01-01' });
+  const nomes = (lista, campo) => lista.map((x) => x[campo]);
+
+  const d1 = duas();
+  d1.outra.criarConta(conta('Nubank'));
+  d1.velha.criarConta(conta('Inter'));
+  checar('conta criada na outra aba sobrevive',
+    igual(nomes(gravado(d1.a).contas, 'nome'), ['Nubank', 'Inter']),
+    JSON.stringify(nomes(gravado(d1.a).contas, 'nome')));
+
+  const d2 = duas();
+  d2.outra.criarRecorrencia(fixa('aluguel'));
+  d2.velha.criarRecorrencia(fixa('internet'));
+  checar('conta fixa criada na outra aba sobrevive',
+    igual(nomes(gravado(d2.a).recorrencias, 'descricao'), ['aluguel', 'internet']),
+    JSON.stringify(nomes(gravado(d2.a).recorrencias, 'descricao')));
+
+  // Orçamento não tem id: a chave é a categoria.
+  const d3 = duas();
+  d3.outra.definirOrcamento('mercado', 1000);
+  d3.velha.definirOrcamento('lazer', 2000);
+  checar('orçamento definido na outra aba sobrevive',
+    igual(nomes(gravado(d3.a).orcamentos, 'categoria'), ['mercado', 'lazer']),
+    JSON.stringify(gravado(d3.a).orcamentos));
+
+  const d4 = duas((D) => D.registrar(gasto(1000)));
+  d4.outra.limpar();
+  d4.velha.registrar(gasto(2000));
+  checar('Apagar tudo ganha da aba velha',
+    igual(valores(gravado(d4.a).lancamentos), [2000]),
+    JSON.stringify(valores(gravado(d4.a).lancamentos)));
+
+  const backup = { versao: 3, contas: [], orcamentos: [], recorrencias: [],
+    lancamentos: [{ id: 50, tipo: 'gasto', valorCentavos: 7000,
+      categoria: 'mercado', descricao: 'do backup', data: '2026-11-01' }] };
+  const importar = (aba) => aba.substituir(JSON.parse(JSON.stringify(backup)));
+
+  const d5 = duas((D) => D.registrar(gasto(1000)));
+  importar(d5.outra);
+  d5.velha.registrar(gasto(2000));
+  checar('Importar backup ganha da aba velha',
+    igual(valores(gravado(d5.a).lancamentos), [7000, 2000]),
+    JSON.stringify(valores(gravado(d5.a).lancamentos)));
+
+  const d6 = duas((D) => D.registrar(gasto(1000))[0]);
+  importar(d6.outra);
+  const sumiu = mensagem(() => d6.velha.editar(d6.feito, { valorCentavos: 9999 }));
+  checar('editar lançamento que a outra aba fez sumir falha limpo',
+    sumiu === `lançamento ${d6.feito} não existe`
+    && igual(valores(gravado(d6.a).lancamentos), [7000]),
+    sumiu + ' ' + JSON.stringify(valores(gravado(d6.a).lancamentos)));
+
+  /* Quem só apaga, arquiva ou pausa também escreve o acervo inteiro. Cada um,
+     chamado na aba velha, tem de preservar o que a outra gravou. */
+  const preservaOutra = (nome, preparar, operar) => {
+    const d = duas(preparar);
+    d.outra.registrar(gasto(4321));
+    operar(d.velha, d.feito);
+    const v = valores(gravado(d.a).lancamentos);
+    checar(nome + ' na aba velha não apaga o da outra', v.includes(4321),
+      JSON.stringify(v));
+  };
+  preservaOutra('arquivarConta', (D) => D.criarConta(conta('Nubank')),
+    (D, id) => D.arquivarConta(id));
+  preservaOutra('apagarId', (D) => D.registrar(gasto(1000))[0],
+    (D, id) => D.apagarId(id));
+  preservaOutra('apagarGrupo', (D) => {
+    D.registrar({ ...gasto(1000), parcelas: 2 });
+    return D.estado().lancamentos[0].parcelaGrupo;
+  }, (D, g) => D.apagarGrupo(g));
+  preservaOutra('pausarRecorrencia', (D) => D.criarRecorrencia(fixa('aluguel')),
+    (D, id) => D.pausarRecorrencia(id));
+  preservaOutra('removerRecorrencia', (D) => D.criarRecorrencia(fixa('aluguel')),
+    (D, id) => D.removerRecorrencia(id));
+  preservaOutra('removerOrcamento', (D) => D.definirOrcamento('mercado', 1000),
+    (D) => D.removerOrcamento('mercado'));
+
+  // apagarUltimo tira o último que EXISTE, não o último que a aba viu.
+  const d7 = duas((D) => D.registrar(gasto(1000)));
+  d7.outra.registrar(gasto(4321));
+  d7.velha.apagarUltimo();
+  checar('apagarUltimo na aba velha tira o lançado na outra',
+    igual(valores(gravado(d7.a).lancamentos), [1000]),
+    JSON.stringify(valores(gravado(d7.a).lancamentos)));
+
+  // Sem o que mudar, não grava: gravação à toa acordaria a outra aba.
+  const vazia = armazenamentoFalso();
+  const V = criarDados(vazia);
+  const gravacoesV = contar(vazia, 'setItem');
+  V.arquivarConta(99); V.apagarId(99); V.apagarUltimo(); V.apagarGrupo('nada');
+  V.pausarRecorrencia(99); V.removerRecorrencia(99); V.removerOrcamento('nada');
+  checar('operação sem o que mudar não grava', gravacoesV.vezes === 0,
+    String(gravacoesV.vezes));
 }
 
 // ---------------------------------------------------------------------------

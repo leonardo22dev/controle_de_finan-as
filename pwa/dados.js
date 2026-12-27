@@ -191,6 +191,13 @@
         }));
     }
 
+    /* O que conta como acervo, num lugar só: migrar() zera o que não passa
+       aqui, e relerOuManter() precisa recusar exatamente o mesmo, senão gravaria
+       o vazio por cima. */
+    function ehAcervo(d) {
+      return !!d && Array.isArray(d.lancamentos);
+    }
+
     /* Migração v1/v2 -> v3: a v2 trouxe `contas` e os campos de
        conta/fatura/parcela; a v3, `recorrencias` e `recorrenciaId`. Sem isso,
        quem já usa o app perderia o histórico ao atualizar.
@@ -198,7 +205,7 @@
        pelo saneamento — e é por isso que os saneadores preenchem os campos da
        v3 (`recorrenciaId` e companhia) em vez de a migração fazê-lo à parte. */
     function migrar(d) {
-      if (!d || !Array.isArray(d.lancamentos)) return vazio();
+      if (!ehAcervo(d)) return vazio();
       if (d.versao === VERSAO && Array.isArray(d.contas)
           && Array.isArray(d.orcamentos) && Array.isArray(d.recorrencias)) {
         // Backup atual também passa pelo saneamento: é o formato que se importa.
@@ -255,8 +262,8 @@
         const bruto = armazenamento.getItem(CHAVE);
         if (bruto === null) return vazio();    // chave ausente: nada gravado
         const lido = JSON.parse(bruto);
-        // JSON válido sem lançamentos também é ilegível: migrar() o zeraria.
-        if (!lido || !Array.isArray(lido.lancamentos)) return dados;
+        // JSON válido que não é acervo também é ilegível: migrar() o zeraria.
+        if (!ehAcervo(lido)) return dados;
         return migrar(lido);
       } catch (e) {
         console.error('releitura falhou, mantendo o que está na memória', e);
@@ -325,53 +332,55 @@
     }
 
     function criarConta(dados_conta) {
-      const nome = (dados_conta.nome || '').trim();
-      const tipo = dados_conta.tipo;
+      return comDadosFrescos(() => {
+        const nome = (dados_conta.nome || '').trim();
+        const tipo = dados_conta.tipo;
 
-      if (!nome) throw new Error('a conta precisa de um nome');
-      if (!TIPOS_CONTA.includes(tipo)) {
-        throw new Error(`tipo de conta inválido: ${tipo}. Use um de ${TIPOS_CONTA.join(', ')}`);
-      }
-      if (dados.contas.some((c) => c.nome.toLowerCase() === nome.toLowerCase())) {
-        throw new Error(`já existe uma conta chamada ${nome}`);
-      }
-
-      const fechamento = dados_conta.diaFechamento ?? null;
-      const vencimento = dados_conta.diaVencimento ?? null;
-
-      for (const [rotulo, dia] of [['fechamento', fechamento], ['vencimento', vencimento]]) {
-        if (dia !== null && (!Number.isInteger(dia) || dia < 1 || dia > 31)) {
-          throw new Error(`dia de ${rotulo} precisa ser um número de 1 a 31`);
+        if (!nome) throw new Error('a conta precisa de um nome');
+        if (!TIPOS_CONTA.includes(tipo)) {
+          throw new Error(`tipo de conta inválido: ${tipo}. Use um de ${TIPOS_CONTA.join(', ')}`);
         }
-      }
-      // Cartão sem fechamento e vencimento não tem como saber em que fatura a
-      // compra cai — e esse é o único motivo de existir o tipo "cartao".
-      if (tipo === 'cartao' && (fechamento === null || vencimento === null)) {
-        throw new Error('cartão de crédito exige dia de fechamento e de vencimento');
-      }
+        if (dados.contas.some((c) => c.nome.toLowerCase() === nome.toLowerCase())) {
+          throw new Error(`já existe uma conta chamada ${nome}`);
+        }
 
-      const conta = {
-        id: proximoId(),
-        nome,
-        tipo,
-        saldoInicialCentavos: Number(dados_conta.saldoInicialCentavos) || 0,
-        diaFechamento: fechamento,
-        diaVencimento: vencimento,
-        limiteCentavos: dados_conta.limiteCentavos ?? null,
-        arquivada: false,
-        criadoEm: new Date().toISOString(),
-      };
-      dados.contas.push(conta);
-      salvar();
-      return conta.id;
+        const fechamento = dados_conta.diaFechamento ?? null;
+        const vencimento = dados_conta.diaVencimento ?? null;
+
+        for (const [rotulo, dia] of [['fechamento', fechamento], ['vencimento', vencimento]]) {
+          if (dia !== null && (!Number.isInteger(dia) || dia < 1 || dia > 31)) {
+            throw new Error(`dia de ${rotulo} precisa ser um número de 1 a 31`);
+          }
+        }
+        // Cartão sem fechamento e vencimento não tem como saber em que fatura a
+        // compra cai — e esse é o único motivo de existir o tipo "cartao".
+        if (tipo === 'cartao' && (fechamento === null || vencimento === null)) {
+          throw new Error('cartão de crédito exige dia de fechamento e de vencimento');
+        }
+
+        const conta = {
+          id: proximoId(),
+          nome,
+          tipo,
+          saldoInicialCentavos: Number(dados_conta.saldoInicialCentavos) || 0,
+          diaFechamento: fechamento,
+          diaVencimento: vencimento,
+          limiteCentavos: dados_conta.limiteCentavos ?? null,
+          arquivada: false,
+          criadoEm: new Date().toISOString(),
+        };
+        dados.contas.push(conta);
+        return conta.id;
+      });
     }
 
     function arquivarConta(id) {
-      const c = obterConta(id);
-      if (!c) return false;
-      c.arquivada = true;
-      salvar();
-      return true;
+      return comDadosFrescos((semMudanca) => {
+        const c = obterConta(id);
+        if (!c) { semMudanca(); return false; }
+        c.arquivada = true;
+        return true;
+      });
     }
 
     /* Traduz a dica do interpretador ('cartao', 'dinheiro', 'Nubank') num id.
@@ -491,28 +500,32 @@
     }
 
     function apagarId(id) {
-      const i = dados.lancamentos.findIndex((l) => String(l.id) === String(id));
-      if (i < 0) return null;
-      const [removido] = dados.lancamentos.splice(i, 1);
-      salvar();
-      return removido;
+      return comDadosFrescos((semMudanca) => {
+        const i = dados.lancamentos.findIndex((l) => String(l.id) === String(id));
+        if (i < 0) { semMudanca(); return null; }
+        const [removido] = dados.lancamentos.splice(i, 1);
+        return removido;
+      });
     }
 
     function apagarUltimo() {
-      const l = dados.lancamentos.pop();
-      if (!l) return null;
-      salvar();
-      return l;
+      return comDadosFrescos((semMudanca) => {
+        const l = dados.lancamentos.pop();
+        if (!l) { semMudanca(); return null; }
+        return l;
+      });
     }
 
     /* Apagar uma parcela de doze deixaria onze órfãs e um total errado nos
        meses seguintes — por isso o grupo sai junto. */
     function apagarGrupo(grupo) {
-      const antes = dados.lancamentos.length;
-      dados.lancamentos = dados.lancamentos.filter((l) => l.parcelaGrupo !== grupo);
-      const saíram = antes - dados.lancamentos.length;
-      if (saíram) salvar();
-      return saíram;
+      return comDadosFrescos((semMudanca) => {
+        const antes = dados.lancamentos.length;
+        dados.lancamentos = dados.lancamentos.filter((l) => l.parcelaGrupo !== grupo);
+        const saíram = antes - dados.lancamentos.length;
+        if (!saíram) semMudanca();
+        return saíram;
+      });
     }
 
     /* Corrige um lançamento. Chave ausente não mexe; presente com null limpa
@@ -605,56 +618,59 @@
     }
 
     function criarRecorrencia(entrada) {
-      // Sem Number(): '100' viraria valor válido sem ninguém perceber.
-      const valor = entrada.valorCentavos;
-      if (!Number.isInteger(valor) || valor <= 0) {
-        throw new Error('o valor precisa ser um inteiro de centavos maior que zero');
-      }
-      const dia = entrada.diaDoMes;
-      if (!Number.isInteger(dia) || dia < 1 || dia > 31) {
-        throw new Error('o dia do mês precisa ser um número de 1 a 31');
-      }
-      const contaId = entrada.contaId ?? null;
-      if (contaId !== null && !obterConta(contaId)) {
-        throw new Error(`conta ${contaId} não existe`);
-      }
+      return comDadosFrescos(() => {
+        // Sem Number(): '100' viraria valor válido sem ninguém perceber.
+        const valor = entrada.valorCentavos;
+        if (!Number.isInteger(valor) || valor <= 0) {
+          throw new Error('o valor precisa ser um inteiro de centavos maior que zero');
+        }
+        const dia = entrada.diaDoMes;
+        if (!Number.isInteger(dia) || dia < 1 || dia > 31) {
+          throw new Error('o dia do mês precisa ser um número de 1 a 31');
+        }
+        const contaId = entrada.contaId ?? null;
+        if (contaId !== null && !obterConta(contaId)) {
+          throw new Error(`conta ${contaId} não existe`);
+        }
 
-      const r = {
-        id: proximoId(),
-        tipo: 'gasto',
-        valorCentavos: valor,
-        categoria: entrada.categoria || 'outros',
-        descricao: (entrada.descricao || '').trim() || 'sem descrição',
-        contaId,
-        diaDoMes: dia,
-        inicioEm: entrada.inicioEm,
-        fimEm: entrada.fimEm ?? null,
-        ativa: true,
-        // Quem cria pode informar que o mês corrente já foi lançado à mão.
-        ultimaCompetencia: entrada.ultimaCompetencia ?? null,
-        criadoEm: new Date().toISOString(),
-      };
-      dados.recorrencias.push(r);
-      salvar();
-      return r.id;
+        const r = {
+          id: proximoId(),
+          tipo: 'gasto',
+          valorCentavos: valor,
+          categoria: entrada.categoria || 'outros',
+          descricao: (entrada.descricao || '').trim() || 'sem descrição',
+          contaId,
+          diaDoMes: dia,
+          inicioEm: entrada.inicioEm,
+          fimEm: entrada.fimEm ?? null,
+          ativa: true,
+          // Quem cria pode informar que o mês corrente já foi lançado à mão.
+          ultimaCompetencia: entrada.ultimaCompetencia ?? null,
+          criadoEm: new Date().toISOString(),
+        };
+        dados.recorrencias.push(r);
+        return r.id;
+      });
     }
 
     /* Com `ativa` verdadeiro, retoma: pausa que não se desfaz seria remoção. */
     function pausarRecorrencia(id, ativa = false) {
-      const r = obterRecorrencia(id);
-      if (!r) return false;
-      r.ativa = ativa;
-      salvar();
-      return true;
+      return comDadosFrescos((semMudanca) => {
+        const r = obterRecorrencia(id);
+        if (!r) { semMudanca(); return false; }
+        r.ativa = ativa;
+        return true;
+      });
     }
 
     /* Os lançamentos já gerados ficam: o dinheiro saiu de verdade. */
     function removerRecorrencia(id) {
-      const i = dados.recorrencias.findIndex((r) => String(r.id) === String(id));
-      if (i < 0) return false;
-      dados.recorrencias.splice(i, 1);
-      salvar();
-      return true;
+      return comDadosFrescos((semMudanca) => {
+        const i = dados.recorrencias.findIndex((r) => String(r.id) === String(id));
+        if (i < 0) { semMudanca(); return false; }
+        dados.recorrencias.splice(i, 1);
+        return true;
+      });
     }
 
     /* Lança o que uma fixa tem de pendente, acumulando os ids em `criados`. */
@@ -933,21 +949,25 @@
     }
 
     function definirOrcamento(categoria, limiteCentavos) {
-      const limite = Number(limiteCentavos);
-      if (!Number.isInteger(limite) || limite <= 0) {
-        throw new Error('o limite do orçamento precisa ser maior que zero');
-      }
-      const existente = dados.orcamentos.find((o) => o.categoria === categoria);
-      if (existente) existente.limiteCentavos = limite;
-      else dados.orcamentos.push({ categoria, limiteCentavos: limite });
-      salvar();
+      return comDadosFrescos(() => {
+        const limite = Number(limiteCentavos);
+        if (!Number.isInteger(limite) || limite <= 0) {
+          throw new Error('o limite do orçamento precisa ser maior que zero');
+        }
+        const existente = dados.orcamentos.find((o) => o.categoria === categoria);
+        if (existente) existente.limiteCentavos = limite;
+        else dados.orcamentos.push({ categoria, limiteCentavos: limite });
+      });
     }
 
     function removerOrcamento(categoria) {
-      const antes = dados.orcamentos.length;
-      dados.orcamentos = dados.orcamentos.filter((o) => o.categoria !== categoria);
-      if (dados.orcamentos.length !== antes) salvar();
-      return dados.orcamentos.length !== antes;
+      return comDadosFrescos((semMudanca) => {
+        const antes = dados.orcamentos.length;
+        dados.orcamentos = dados.orcamentos.filter((o) => o.categoria !== categoria);
+        const saiu = dados.orcamentos.length !== antes;
+        if (!saiu) semMudanca();
+        return saiu;
+      });
     }
 
     /* Como está cada orçamento no período. Só aparecem categorias com limite
@@ -978,15 +998,20 @@
       return dados;
     }
 
+    /* Estas duas ganham de propósito: a releitura é descartada e o acervo novo
+       vai por cima. Quem protege o resultado é a aba velha, que relê antes de
+       mexer e por isso não regrava o antigo. */
     function substituir(novo) {
-      dados = migrar(novo);
-      salvar();
-      return dados;
+      return comDadosFrescos(() => {
+        dados = migrar(novo);
+        return dados;
+      });
     }
 
     function limpar() {
-      dados = vazio();
-      salvar();
+      return comDadosFrescos(() => {
+        dados = vazio();
+      });
     }
 
     return {
