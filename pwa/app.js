@@ -1243,9 +1243,8 @@ function salvarFixa() {
   // Cancelar e Esc dão a mesma resposta no confirm(), então a saída sem querer
   // tem de ser a que não gasta: lançar o aluguel em dobro é o pior erro daqui.
   const lancarAgora = chegou && confirm(
-    `Você já lançou ${descricao} de ${MESES[mes - 1]}?\n\n`
-    + 'Se já lançou, toque em Cancelar.\n\n'
-    + 'OK: ainda não, lançar agora.\nCancelar: já lancei à mão, não lançar.');
+    `Lançar ${descricao} de ${MESES[mes - 1]} agora?\n\n`
+    + 'OK: lançar agora.\nCancelar: já lancei à mão.');
 
   try {
     D.criarRecorrencia({

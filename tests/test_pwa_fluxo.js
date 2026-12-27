@@ -1043,11 +1043,11 @@ function testarPerguntaRetroativa() {
   checar('dia que ja chegou pergunta uma vez', sim.perguntas.length === 1,
     String(sim.perguntas.length));
   checar('a pergunta nomeia a fixa e o mes',
-    String(sim.perguntas[0]).includes('Você já lançou aluguel de março?'),
+    String(sim.perguntas[0]).includes('Lançar aluguel de março agora?'),
     sim.perguntas[0]);
   checar('e diz o que cada botao faz',
-    /OK: ainda não, lançar agora\./.test(sim.perguntas[0])
-    && /Cancelar: já lancei à mão, não lançar\./.test(sim.perguntas[0]),
+    /OK: lançar agora\./.test(sim.perguntas[0])
+    && /Cancelar: já lancei à mão\./.test(sim.perguntas[0]),
     sim.perguntas[0]);
   checar('"ja lancei" nao lanca nada', datas(sim.a) === '', datas(sim.a));
   checar('"ja lancei" grava a competencia corrente',
