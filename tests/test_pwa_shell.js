@@ -189,7 +189,8 @@ function testarAchadosDaRevisao() {
 
   // Todo alvo de toque novo cumpre o piso.
   for (const [classe, piso] of [['.tile-cat', 44], ['.tecla', 44],
-    ['.btn-voltar', 44], ['.chip-conta', 44], ['.btn-secundario', 44]]) {
+    ['.btn-voltar', 44], ['.chip-conta', 44], ['.btn-secundario', 44],
+    ['.aviso-botao', 44]]) {
     const m = css.match(new RegExp('\\' + classe + '\\s*\\{[^}]*min-height:\\s*(\\d+)px'));
     checar(`${classe} tem ao menos ${piso}px`,
       m !== null && Number(m[1]) >= piso, m ? m[1] + 'px' : 'sem min-height');
@@ -916,10 +917,6 @@ function testarBarraDeAviso() {
   grupo('barra de aviso');
 
   checar('o alert() de iOS saiu', !/Para instalar no iPhone/.test(app));
-
-  const regraDaBarra = regra('.aviso-botao');
-  checar('a barra tem alvo de toque de 44px',
-    /min-height:\s*44px/.test(regraDaBarra), regraDaBarra || 'sem regra');
 
   // `display:flex` na barra venceria o atributo hidden, como no #menu.
   checar('a barra escondida some de verdade',
