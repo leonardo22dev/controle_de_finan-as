@@ -1023,6 +1023,28 @@ function testarContasFixas() {
     c.D.recorrencias()[0].contaId === conta, String(c.D.recorrencias()[0].contaId));
 }
 
+function testarContaDeIdTorto() {
+  grupo('conta vinda torta de um backup');
+  const a = carregarApp({ hoje: '2026-03-15' });
+  a.D.substituir({ versao: 3, lancamentos: [], orcamentos: [], recorrencias: [],
+    contas: [{ id: 'a"b', nome: 'Antiga', tipo: 'corrente',
+      saldoInicialCentavos: 0 }] });
+  abrirFixas(a);
+  // O valor que a tela montou, como o navegador o devolveria ao escolher.
+  const opcao = a.dom.porId('fixa-conta').querySelectorAll('option')[1];
+  checar('a opcao leva o id inteiro', opcao.value === 'a"b', opcao.value);
+  a.dom.digitar('fixa-descricao', 'luz');
+  a.dom.digitar('fixa-valor', '100');
+  a.dom.digitar('fixa-dia', '1');
+  a.dom.digitar('fixa-conta', opcao.value);
+  a.dom.clicar('fixa-criar');
+  checar('a fixa fica presa a conta',
+    a.D.recorrencias().map((r) => r.contaId).join() === 'a"b',
+    a.dom.porId('fixa-erro').textContent);
+  checar('e o lancamento sai nela',
+    a.D.estado().lancamentos.map((l) => l.contaId).join() === 'a"b');
+}
+
 function testarPerguntaRetroativa() {
   grupo('o mes corrente ja foi lancado?');
 
@@ -1158,11 +1180,14 @@ function testarFixaInutilizavel() {
   checar('as quatro avisam que nao estao sendo lancadas',
     (corpo.match(/não está sendo lançada/g) || []).length === 4, corpo);
   checar('dia valido da terceira continua visivel', /dia 5\b/.test(corpo), corpo);
-  corpoDaFolha(a).querySelector('.btn-remover-fixa').click();
-  checar('da para remover', a.D.recorrencias(true).length === 3);
+  // Pelo id, nunca pela posição: sem dia, a ordenação compara NaN.
+  const botaoRemover = (id) => corpoDaFolha(a)
+    .querySelectorAll('.btn-remover-fixa').find((b) => b.dataset.fixa === id);
+  botaoRemover('1').click();
+  checar('da para remover', a.D.obterRecorrencia(1) === undefined
+    && a.D.recorrencias(true).length === 3);
 
-  const comAspas = corpoDaFolha(a).querySelectorAll('.btn-remover-fixa')
-    .find((b) => b.dataset.fixa === 'x"y');
+  const comAspas = botaoRemover('x"y');
   checar('o botao leva o id com aspas inteiro', comAspas !== undefined);
   if (comAspas) comAspas.click();
   checar('e a fixa de id com aspas sai num clique',
@@ -1223,6 +1248,7 @@ function main() {
   testarTransacoesConfianca();
   testarCromoConfianca();
   testarContasFixas();
+  testarContaDeIdTorto();
   testarPerguntaRetroativa();
   testarPausarERemover();
   testarFixaInutilizavel();

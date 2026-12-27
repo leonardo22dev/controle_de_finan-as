@@ -74,6 +74,15 @@ checar('atributo ausente devolve null',
   d.porId('a1').getAttribute('aria-label') === null,
   String(d.porId('a1').getAttribute('aria-label')));
 
+// Os dois imitam o navegador, e é disso que depende flagrar `escapar()` usado
+// dentro de um atributo.
+const no = d.document.createElement('div');
+no.textContent = 'a"b';
+checar('no de texto mantem a aspa crua', no.innerHTML === 'a"b', no.innerHTML);
+d.montarArvore('<div id="a2" data-x="c&quot;d">x</div>');
+checar('valor de atributo decodifica &quot;', d.porId('a2').dataset.x === 'c"d',
+  d.porId('a2').dataset.x);
+
 console.log('\n[foco]');
 /* Trocar de passo esconde a subarvore que tinha o foco. No navegador o foco
    cai no <body>; precisamos enxergar isso para testar que o app devolve o

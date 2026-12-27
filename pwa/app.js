@@ -1192,7 +1192,7 @@ function formFixas() {
     .map((c) => `<option value="${c}">${escapar(Parser.ROTULOS[c] || c)}</option>`)
     .join('');
   const contas = D.contas()
-    .map((c) => `<option value="${c.id}">${escapar(c.nome)}</option>`)
+    .map((c) => `<option value="${escaparAtributo(c.id)}">${escapar(c.nome)}</option>`)
     .join('');
 
   return `
@@ -1258,7 +1258,8 @@ function salvarFixa() {
       diaDoMes,
       descricao,
       categoria: $('#fixa-categoria').value || 'outros',
-      contaId: conta ? Number(conta) : null,
+      // O id como está na conta: um de backup pode não ser número.
+      contaId: conta ? D.obterConta(conta).id : null,
       // Do começo do mês: assim o mês corrente conta, e nenhum anterior.
       inicioEm: `${competencia}-01`,
       // Gravada já na criação: corrigir depois abriria espaço para o

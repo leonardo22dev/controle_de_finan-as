@@ -18,12 +18,12 @@
 const VAZIOS = new Set(['input', 'br', 'img', 'meta', 'link', 'hr', 'source']);
 
 function escaparTexto(s) {
+  // Aspas passam cruas, como no innerHTML de um nó de texto no navegador.
+  // Escapá-las aqui faria `escapar()` parecer seguro dentro de atributo.
   return String(s)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
-  // Aspas passam cruas, como no innerHTML de um nó de texto no navegador.
-  // Escapá-las aqui faria `escapar()` parecer seguro dentro de atributo.
 }
 
 /* ------------------------------------------------------------- elemento */
