@@ -2662,6 +2662,12 @@ async function testarTransferenciaGuiada() {
     a.dom.clicar('instalar');
     checar('instalar pelo cabecalho rola ate a explicacao',
       conteudo.scrollTop === 0, String(conteudo.scrollTop));
+    /* O conserto da rolagem repousa numa propriedade que nenhum teste prendia:
+       a barra precisa estar à vista para receber a explicação. O raciocínio
+       está comentado no instalarApp() e continua valendo — mas raciocínio não
+       vai vermelho quando alguém mexe no portão da barra. */
+    checar('e a barra que recebe a explicacao esta a vista',
+      a.dom.porId('aviso-armazenamento').hidden === false);
     await assentar();
 
     baixados.length = 0;
@@ -2700,6 +2706,12 @@ async function testarTransferenciaGuiada() {
       /cópia dos seus dados/.test(como) && /Importar dados/.test(como), como);
     await assentar();
 
+    /* Cobertura de portão, não de caminho de usuário: a barra só aparece
+       DEPOIS do primeiro lançamento, então no navegador de verdade este toque
+       não existe — quem clica num botão escondido é o DOM falso, que não liga
+       para `hidden`. Vale porque prende o mesmo portão do instalarApp() (sem
+       ele, `exportar()` baixaria um arquivo inútil), mas não tente alcançar
+       este botão com o dedo: não dá. */
     baixados.length = 0;
     a = carregarApp({ userAgent: 'iPhone' });
     a.dom.clicar('aviso-armazenamento-acao');
@@ -2707,6 +2719,44 @@ async function testarTransferenciaGuiada() {
       baixados.length === 0, String(baixados.length));
     await assentar();
   });
+}
+
+/* `exportar()` clica num <a download> e depois libera o endereço do Blob. No
+   mesmo tique, o WebKit pode encontrar o endereço já morto na hora de salvar e
+   não salvar nada. Esta leva promoveu `exportar()` de backup manual ocasional a
+   mecanismo de resgate: é por ele que passam tanto o backup automático da
+   instalação quanto o plano B que a frase manda fazer à mão. Se ele falha, as
+   duas metades falham do mesmo jeito e em silêncio. */
+async function testarDownloadNaoAbortado() {
+  grupo('o arquivo sobrevive ao clique');
+
+  const criarOriginal = globalThis.URL.createObjectURL;
+  const revogarOriginal = globalThis.URL.revokeObjectURL;
+  const revogados = [];
+  globalThis.URL.createObjectURL = () => 'blob:teste';
+  globalThis.URL.revokeObjectURL = (u) => revogados.push(String(u));
+  try {
+    /* O temporizador do arranjo é mudo por padrão: o que o app adia não roda
+       aqui. É isso que faz dele prova — se a revogação aparecer, foi no mesmo
+       tique do clique. */
+    let a = carregarApp({ armazenamento: aparelhoComDado() });
+    armarPedidoDeInstalacao(a);
+    a.dom.clicar('instalar');
+    checar('o arquivo continua valido quando o navegador vai salva-lo',
+      revogados.length === 0, revogados.join());
+    await assentar();
+
+    revogados.length = 0;
+    a = carregarApp({ armazenamento: aparelhoComDado(), temporizador: (fn) => fn() });
+    armarPedidoDeInstalacao(a);
+    a.dom.clicar('instalar');
+    checar('e o endereco e liberado logo depois, sem ficar vazando',
+      revogados.length === 1 && revogados[0] === 'blob:teste', revogados.join());
+    await assentar();
+  } finally {
+    globalThis.URL.createObjectURL = criarOriginal;
+    globalThis.URL.revokeObjectURL = revogarOriginal;
+  }
 }
 
 function testarTelaVaziaDoAppInstalado() {
@@ -2720,6 +2770,25 @@ function testarTelaVaziaDoAppInstalado() {
     /Já usava pelo navegador/i.test(vazio(a).innerHTML), vazio(a).innerHTML);
   checar('e mantem o convite de comecar do zero',
     /Toque no \+ para começar/.test(vazio(a).innerHTML), vazio(a).innerHTML);
+
+  /* Objetivo declarado da spec: "Quem abre o app instalado e vazio, tendo usado
+     a aba antes, encontra o caminho de volta sem precisar adivinhar." Quem
+     instalou pela folha de compartilhamento do iOS — o gesto que o próprio
+     README ensina — nunca tocou na barra e por isso não tem arquivo nenhum: só
+     o seletor de arquivo é beco sem saída, e o acervo fica na aba do Safari
+     correndo o relógio de 7 dias. */
+  checar('e diz onde os dados ainda estao, em vez de so pedir um arquivo',
+    /ainda estão lá/i.test(vazio(a).innerHTML)
+    && /Exportar dados/.test(vazio(a).innerHTML), vazio(a).innerHTML);
+
+  /* Dois nomes para a mesma ação são uma adivinhação a fazer, que é o que o
+     objetivo acima proíbe: o botão, a frase do AVISO_DO_BACKUP e o item de menu
+     dizem todos "Importar dados". */
+  checar('e chama a acao pelo mesmo nome que o menu usa',
+    /Importar dados/.test(vazio(a).innerHTML)
+    && !/Importar backup/.test(vazio(a).innerHTML)
+    && a.dom.porId('importar').textContent.includes('Importar dados'),
+    vazio(a).innerHTML + ' | menu: ' + a.dom.porId('importar').textContent);
 
   /* Na aba o acervo não foi para lugar nenhum: oferecer restauro ali sugeriria
      uma perda que não houve. */
@@ -2843,6 +2912,7 @@ async function main() {
   await testarSaudeDoArmazenamento();
   await testarAvisoDeArmazenamento();
   await testarTransferenciaGuiada();
+  await testarDownloadNaoAbortado();
   testarTelaVaziaDoAppInstalado();
   await testarOAcervoAtravessa();
 

@@ -897,13 +897,14 @@ function testarCromo() {
   checar('cache na versão v10 ou acima', /gastos-v([1-9]\d+)'/.test(sw));
   checar('cache na versão v12 ou acima',
     /gastos-v(1[2-9]|[2-9]\d|\d{3,})'/.test(sw), sw.match(/gastos-v\d+/));
-  /* O conserto do atributo cru mudou app.js (v14), e a transferência guiada
-     mudou de novo (v15). Sem subir o cache o aparelho continua servindo o JS
-     velho: antes o que mandava o gasto para a conta do vizinho, agora o que
-     deixa instalar sem baixar o backup — e é na instalação que o
-     `localStorage` fica para trás. */
-  checar('cache na versão v15 ou acima',
-    /gastos-v(1[5-9]|[2-9]\d|\d{3,})'/.test(sw), sw.match(/gastos-v\d+/));
+  /* O conserto do atributo cru mudou app.js (v14), a transferência guiada
+     mudou de novo (v15) e a revisão da leva mexeu em app.js e styles.css
+     (v16). Sem subir o cache o aparelho continua servindo os arquivos velhos:
+     antes o JS que mandava o gasto para a conta do vizinho, agora o que revoga
+     o endereço do arquivo no mesmo tique do clique — e aí o backup da
+     instalação não salva nada, calado. */
+  checar('cache na versão v16 ou acima',
+    /gastos-v(1[6-9]|[2-9]\d|\d{3,})'/.test(sw), sw.match(/gastos-v\d+/));
 
   /* O piso de toque do botão de transferir é checado no laço tabelado de
      testarAchadosDaRevisao, junto com os outros alvos novos. Aqui fica só o que
@@ -926,11 +927,17 @@ function testarBarraDeAviso() {
     /display:\s*none/.test(regra('.aviso-armazenamento[hidden]')));
 
   /* Dentro do fluxo do <main>: uma barra fixa ou fora dele taparia ou
-     espremeria o conteúdo. O + mora no <nav>, que é fixo. */
+     espremeria o conteúdo. O + mora no <nav>, que é fixo.
+
+     As DUAS regras da barra entram na conta. `regra()` casa seletor exato,
+     então olhar só `.aviso-armazenamento` deixaria passar um `position: fixed`
+     posto em `.aviso-armazenamento.alerta` — a mesma família de furo que a
+     revisão da Tarefa 2 achou, e o modificador existe de verdade. */
   const main = html.slice(html.indexOf('<main>'), html.indexOf('</main>'));
+  const barraCss = regra('.aviso-armazenamento') + ';' + regra('.aviso-armazenamento.alerta');
   checar('a barra rola junto com o conteudo',
     main.includes('id="aviso-armazenamento"')
-    && !/position\s*:/.test(regra('.aviso-armazenamento')));
+    && !/position\s*:/.test(barraCss), barraCss);
 
   checar('a barra usa os tokens de aviso',
     /var\(--aviso-bg\)/.test(regra('.aviso-armazenamento.alerta'))

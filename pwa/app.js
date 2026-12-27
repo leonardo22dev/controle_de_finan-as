@@ -349,10 +349,23 @@ function renderRecentes() {
      primeira vez — e ali "restaure o backup" sugeriria que está faltando
      alguma coisa. Dois portões: só no app instalado, que é onde a instalação
      pode ter deixado o `localStorage` para trás, e só com o acervo INTEIRO
-     vazio, porque num mês vazio de quem já tem lançamento a oferta mentiria. */
+     vazio, porque num mês vazio de quem já tem lançamento a oferta mentiria.
+
+     O texto diz ONDE os dados ainda estão, e não só "escolha um arquivo":
+     quem instalou pela folha de compartilhamento do iOS nunca passou pela
+     barra e não tem arquivo nenhum para escolher. Sem esta frase, o seletor
+     sozinho é beco sem saída e o acervo fica na aba do Safari correndo o
+     relógio de 7 dias — adivinhar o caminho de volta é exatamente o que esta
+     tela existe para evitar.
+
+     "Importar dados" é o nome que o item de menu e o AVISO_DO_BACKUP usam.
+     Dois nomes para a mesma ação seriam mais uma coisa a adivinhar. */
   const oferta = jaInstalado() && !temLancamentos()
-    ? '<button class="btn-secundario" id="importar-backup" type="button">'
-      + 'Já usava pelo navegador? Importar backup</button>'
+    ? '<p class="vazio-nota">Já usava pelo navegador? Os dados ainda estão lá: '
+      + 'abra o site no mesmo navegador de antes e use Exportar dados no menu. '
+      + 'Depois traga o arquivo para cá.</p>'
+      + '<button class="btn-secundario" id="importar-backup" type="button">'
+      + 'Importar dados</button>'
     : '';
   $('#recentes-conteudo').innerHTML =
     `<div class="vazio">Nada lançado ainda.<br>Toque no + para começar.${oferta}</div>`;
@@ -1023,13 +1036,25 @@ function apagarPorId(id) {
 
 /* ------------------------------------------------------- exportar/importar */
 
+/* O clique é síncrono de propósito e precisa continuar sendo: ele roda dentro
+   do gesto da pessoa, e é só enquanto o gesto é recente que o navegador aceita
+   iniciar um download e, no caminho da instalação, mostrar o prompt nativo.
+
+   A REVOGAÇÃO, não. Liberar o endereço no mesmo tique do clique é pedir para o
+   WebKit achá-lo morto na hora de salvar e não salvar nada — e, desde esta
+   leva, é por aqui que passam tanto o backup automático da instalação quanto o
+   plano B que a frase manda fazer à mão: se falha, falham os dois, calados.
+   Adiar a revogação não gasta o gesto, porque o clique já aconteceu. (No
+   arranjo de teste o temporizador é mudo, então lá a revogação não roda — é
+   exatamente assim que se prova que ela saiu do tique do clique.) */
 function exportar() {
   const blob = new Blob([JSON.stringify(D.estado(), null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
+  const url = URL.createObjectURL(blob);
+  a.href = url;
   a.download = `financebot-${isoHoje()}.json`;
   a.click();
-  URL.revokeObjectURL(a.href);
+  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 function importar(arquivo) {
@@ -1848,8 +1873,14 @@ const jaInstalado = () => window.matchMedia('(display-mode: standalone)').matche
 
    Exportar vem antes do prompt e sem nenhum await no meio: o `prompt()` só vale
    enquanto o gesto da pessoa é recente, e uma espera aqui gastaria o gesto e
-   faria o Chrome recusar o pedido. É por isso que `exportar()` é síncrono, e é
-   por isso que precisa continuar sendo. */
+   faria o Chrome recusar o pedido.
+
+   O que a restrição exige de `exportar()` é só isto: o CLIQUE no download tem
+   de acontecer dentro do gesto, sem await antes dele. Não exige que a função
+   inteira caiba num tique — a revogação do endereço, que vem depois do clique,
+   é adiada de propósito (ver `exportar()`), e adiá-la preserva o gesto
+   igualmente. Quem ler "síncrona" como "tudo no mesmo tique" vai devolver o
+   defeito que essa revogação adiada conserta. */
 async function instalarApp() {
   const pedido = promptInstalar;
   if (!pedido) return;

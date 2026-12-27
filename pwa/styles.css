@@ -274,8 +274,17 @@ main {
   font-weight: 600;
 }
 .aviso-como { flex-basis: 100%; }
-/* Vazio, ele segue na árvore de acessibilidade mas não deixa o vão da linha. */
-.aviso-como:empty { margin-top: calc(-1 * var(--e2)); }
+/* Vazio, ele segue na árvore de acessibilidade — por isso não é `display: none`
+   — mas não pode deixar o vão da linha do flex. Tirá-lo do fluxo resolve por
+   construção: item posicionado não gera linha de flex, então não há `row-gap`
+   nenhum para compensar. A margem negativa que havia aqui antes dependia de o
+   vão valer exatamente `--e2`, o que só um aparelho de verdade confirmaria. */
+.aviso-como:empty {
+  position: absolute;
+  width: 1px; height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 
 .card {
   background: var(--superficie);
@@ -452,6 +461,15 @@ main {
   font-size: var(--t-md);
 }
 .vazio strong { display: block; color: var(--tinta-2); margin-bottom: .3rem; font-size: var(--t-lg); }
+/* A nota do caminho de volta, no app instalado e vazio. Fica abaixo do convite
+   de começar do zero e acima do botão: é informação de resgate, não a ação
+   principal de quem está abrindo o app pela primeira vez. */
+.vazio-nota {
+  margin: var(--e4) 0 0;
+  font-size: var(--t-sm);
+  line-height: 1.5;
+  text-align: left;
+}
 
 /* =========================================================== navegação === */
 
