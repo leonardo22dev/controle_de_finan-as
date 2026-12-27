@@ -972,6 +972,11 @@ function testarContasFixas() {
     && a.dom.porId('fixa-valor') !== null
     && a.dom.porId('fixa-dia') !== null
     && a.dom.porId('fixa-categoria') !== null);
+  // Erro que aparece sem recarregar a tela precisa ser anunciado, como o da
+  // folha de edicao ja e.
+  checar('o erro da fixa e anunciado por leitor de tela',
+    a.dom.porId('fixa-erro').getAttribute('role') === 'alert',
+    String(a.dom.porId('fixa-erro').getAttribute('role')));
 
   // Criar pela interface, nao pela camada de dados.
   a.dom.digitar('fixa-descricao', 'aluguel');
@@ -995,6 +1000,13 @@ function testarContasFixas() {
   checar('a lista mostra a fixa', corpo.includes('aluguel'), corpo.slice(0, 200));
   checar('a lista mostra o valor', corpo.includes('1.500,00'), corpo.slice(0, 200));
   checar('a lista mostra o dia', /dia 5/i.test(corpo), corpo.slice(0, 200));
+  /* Quem abre esta tela quase sempre quer administrar o que ja existe, nao
+     cadastrar mais uma: a lista vem antes do formulario. */
+  const htmlDaTela = corpoDaFolha(a).innerHTML;
+  checar('a lista vem antes do formulario de criar',
+    htmlDaTela.includes('Suas contas fixas')
+    && htmlDaTela.indexOf('Suas contas fixas') < htmlDaTela.indexOf('Nova conta fixa'),
+    `${htmlDaTela.indexOf('Suas contas fixas')} < ${htmlDaTela.indexOf('Nova conta fixa')}`);
   const pausar = corpoDaFolha(a).querySelector('.btn-pausar-fixa');
   const remover = corpoDaFolha(a).querySelector('.btn-remover-fixa');
   checar('os dois botoes levam o id da fixa', pausar !== null && remover !== null
@@ -1061,7 +1073,11 @@ function testarContaDeIdTorto() {
 
 function testarContaSemId() {
   grupo('conta de backup sem id');
-  for (const [caso, extra] of [['sem id', {}], ['id null', { id: null }]]) {
+  /* O terceiro membro da familia: `id: ''` vira null no saneamento, e cai na
+     mesma guarda — sem isso o <option value=""> seria igual ao "sem conta" e a
+     escolha da pessoa viraria "sem conta" em silencio. */
+  for (const [caso, extra] of [['sem id', {}], ['id null', { id: null }],
+    ['id vazio', { id: '' }]]) {
     let perguntas = 0;
     const a = carregarApp({ hoje: '2026-03-15',
       confirmar: () => { perguntas++; return true; } });
@@ -1366,6 +1382,31 @@ function testarMarcaDaContaFixa() {
     limpo(corpoDaFolha(a).innerHTML).slice(0, 140));
 }
 
+/* A primeira linha de renderizar() ESCREVE (materializa as fixas) e roda antes
+   de qualquer ouvinte ser registrado: uma excecao ali apagava o app inteiro, e
+   nem exportar sobrava. As rotas conhecidas estao fechadas por dentro — por
+   isso o teste cutuca o acervo vivo, que e o unico jeito de chegar la hoje. O
+   valor da rede nao esta na rota conhecida, e sim em sobreviver a proxima. */
+function testarRedesenhoSobreviveAMaterializacao() {
+  grupo('uma falha ao materializar nao apaga a tela');
+  const a = carregarApp({ hoje: '2026-12-20' });
+  a.D.registrar({ tipo: 'gasto', valorCentavos: 5000, categoria: 'mercado',
+    descricao: 'feira', data: '2026-12-10' });
+  // Registro que estoura FORA do try de cada fixa: recorrencias() filtra por
+  // `r.ativa` antes do laco.
+  a.D.estado().recorrencias.push(null);
+
+  const aviso = console.error;
+  console.error = () => {};
+  let erro = '';
+  try { a.renderizar(); } catch (e) { erro = e.message; } finally { console.error = aviso; }
+
+  checar('o redesenho nao estoura', erro === '', erro);
+  checar('e a tela continua mostrando o historico',
+    limpo(a.dom.porId('recentes-conteudo').innerHTML).includes('feira'),
+    erro || limpo(a.dom.porId('recentes-conteudo').innerHTML).slice(0, 80));
+}
+
 function testarFolhaDeEdicao() {
   grupo('tocar num lancamento abre a edicao');
   const a = carregarApp();
@@ -1424,7 +1465,8 @@ function testarFolhaDeEdicao() {
     parcelas.every((p) => c.D.obterLancamento(p) === undefined));
 
   // Transferencia: sem edicao, mas com apagar.
-  const d = carregarApp();
+  const confirmacoes = [];
+  const d = carregarApp({ confirmar: (t) => { confirmacoes.push(String(t)); return true; } });
   const o = d.D.criarConta({ nome: 'A', tipo: 'corrente' });
   const t = d.D.criarConta({ nome: 'B', tipo: 'poupanca' });
   const idT = d.D.transferir({ valorCentavos: 1000, origemId: o, destinoId: t,
@@ -1438,6 +1480,12 @@ function testarFolhaDeEdicao() {
     /não se corrige/i.test(limpo(d.dom.porId('folha-form-corpo').innerHTML)));
   d.dom.clicar('edit-apagar');
   checar('transferencia pode ser apagada', d.D.obterLancamento(idT) === undefined);
+  // ROTULOS nao tem chave 'transferencia': sem o caso proprio, a pergunta saia
+  // com o slug cru.
+  checar('a confirmacao de apagar nao mostra o slug cru',
+    /Transferência/.test(confirmacoes.join(' '))
+    && !/· transferencia/.test(confirmacoes.join(' ')),
+    confirmacoes.join(' '));
 
   // Foco de revisao 4: apagar um pagamento de fatura reabre a fatura, e a
   // folha precisa avisar antes de confirmar.
@@ -1470,7 +1518,9 @@ function testarFolhaDeEdicao() {
   const pagar = f.dom.document.querySelector('.btn-pagar');
   checar('o botao Pagar existe', pagar !== null);
   if (pagar) pagar.click();
-  // O título denuncia a folha de edição passando por cima da de pagamento.
+  /* O que isto prende e a AMARRACAO do botao Pagar: clique nele abre a folha
+     de pagamento. Nao prende guarda nenhuma contra a folha de edicao, porque o
+     Pagar nao fica dentro de uma `.lanc` e o ouvinte da linha nem o encontra. */
   checar('o botao Pagar ainda abre o pagamento',
     f.dom.porId('pagar-confirmar') !== null
     && f.dom.porId('folha-form-titulo').textContent === 'Pagar fatura',
@@ -1680,7 +1730,11 @@ function testarCategoriasDaFolha() {
 
 function testarContaSemIdNaEdicao() {
   grupo('editar para uma conta de backup sem id');
-  for (const [caso, extra] of [['sem id', {}], ['id null', { id: null }]]) {
+  /* O terceiro membro da familia: `id: ''` vira null no saneamento, e cai na
+     mesma guarda — sem isso o <option value=""> seria igual ao "sem conta" e a
+     escolha da pessoa viraria "sem conta" em silencio. */
+  for (const [caso, extra] of [['sem id', {}], ['id null', { id: null }],
+    ['id vazio', { id: '' }]]) {
     const a = carregarApp({ hoje: '2026-03-20' });
     a.D.substituir({ versao: 3, orcamentos: [], recorrencias: [],
       contas: [{ ...extra, nome: 'Antiga', tipo: 'corrente',
@@ -1759,6 +1813,9 @@ function testarTransferencia() {
   checar('abre a folha de transferencia', a.dom.porId('folha-form').hidden === false);
   checar('tem origem e destino', a.dom.porId('transf-origem') !== null
     && a.dom.porId('transf-destino') !== null);
+  checar('o erro da transferencia e anunciado por leitor de tela',
+    a.dom.porId('transf-erro').getAttribute('role') === 'alert',
+    String(a.dom.porId('transf-erro').getAttribute('role')));
 
   a.dom.digitar('transf-origem', String(o));
   a.dom.digitar('transf-destino', String(d));
@@ -1940,6 +1997,7 @@ function main() {
   testarMaterializarNaAbertura();
   testarImportarBackupTorto();
   testarMarcaDaContaFixa();
+  testarRedesenhoSobreviveAMaterializacao();
   testarFolhaDeEdicao();
   testarSalvarSoOQueMudou();
   testarRecusasNaFolha();

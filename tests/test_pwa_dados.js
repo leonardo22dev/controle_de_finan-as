@@ -985,6 +985,19 @@ function testarMaterializar() {
   checar('nada depois de fimEm',
     e.D.estado().lancamentos.every((l) => l.data <= '2026-11-30'));
 
+  /* inicioEm no MEIO do mes, com o dia do mes antes dele: o vencimento deste
+     mes ja passou, mas e anterior ao inicio da fixa. A competencia fecha e
+     nada e lancado — sem a comparacao `vence >= inicioEm` sairia um lancamento
+     com data anterior ao proprio inicio da fixa. */
+  const meio = comFixa({ inicioEm: '2026-12-20', diaDoMes: 5 });
+  checar('vencimento anterior ao inicioEm nao lanca',
+    meio.D.materializarRecorrencias('2026-12-25').length === 0
+    && meio.D.estado().lancamentos.length === 0,
+    JSON.stringify(meio.D.estado().lancamentos.map((l) => l.data)));
+  checar('mas a competencia daquele mes fecha',
+    meio.D.recorrencias()[0].ultimaCompetencia === '2026-12',
+    String(meio.D.recorrencias()[0].ultimaCompetencia));
+
   // inicioEm no futuro nao lanca nada agora.
   const f = comFixa({ inicioEm: '2027-03-05' });
   checar('inicio no futuro nao lanca',
@@ -1155,8 +1168,10 @@ function testarMaterializar() {
   /* Qual guarda cada caso exercita:
      - booleano e '99.00': Number.isInteger(valor). registrar() converte com
        Number() e lancaria 1 e 99 centavos.
-     - negativo, 'abc' e sem valor: NAO exercitam a guarda, porque registrar()
-       ja os recusa. Ficam pelo "guardada e nao lancada".
+     - negativo, 'abc' e sem valor: NAO exercitam a clausula do valor neste
+       laco, porque registrar() ja os recusa. Ficam pelo "guardada e nao
+       lancada". Quem prende a clausula `valor <= 0` e o caso de valor zero
+       com mes anterior ao inicioEm, logo abaixo.
      - dia zero, 40 e 12.5: dia < 1, dia > 31 e Number.isInteger(dia). Comecam
        em outubro para haver vencimento depois do inicio; em dezembro o dia
        zero seria pulado com ou sem guarda.
@@ -1184,6 +1199,18 @@ function testarMaterializar() {
       Object.keys(estrago).every((k) => guardada[k] === estrago[k]),
       JSON.stringify(guardada));
   }
+
+  /* A clausula `valor <= 0` da guarda nao e redundante com a recusa do
+     registrar(): ela protege a MARCA. Com valor zero e um mes anterior ao
+     inicioEm, aquele mes avanca a competencia SEM chamar registrar (logo sem
+     estourar), e a fixa pularia de vez um mes que nunca foi lancado. */
+  const zeroAntesDoInicio = sanear([{ ...boa, id: 1, descricao: 'aluguel',
+    valorCentavos: 0, diaDoMes: 5, inicioEm: '2026-10-20' }]);
+  checar('fixa de valor zero nao mexe na competencia',
+    zeroAntesDoInicio.fixas[0].ultimaCompetencia === null,
+    String(zeroAntesDoInicio.fixas[0].ultimaCompetencia));
+  checar('e nao lanca nada', zeroAntesDoInicio.saiu === '',
+    zeroAntesDoInicio.erro || zeroAntesDoInicio.saiu);
 
   // Texto so de digitos e o mesmo numero: converte sem adivinhar.
   const emTexto = sanear([{ ...boa, valorCentavos: '9900', diaDoMes: '12' }]);

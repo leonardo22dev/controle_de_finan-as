@@ -300,11 +300,15 @@ function selo(nome, texto) {
     + `<span class="selo-texto">${texto}</span></span>`;
 }
 
+/* Como a pessoa lê a natureza do lançamento. Transferência não tem chave em
+   ROTULOS — é tipo, não categoria —, e por isso precisa do caso próprio: sem
+   ele, a confirmação de apagar mostrava o slug cru "transferencia". */
+const rotuloDe = (l) => (l.tipo === 'transferencia'
+  ? 'Transferência' : (Parser.ROTULOS[l.categoria] || l.categoria));
+
 function itemLancamento(l) {
   const ehTransferencia = l.tipo === 'transferencia';
-  const nome = ehTransferencia
-    ? 'Transferência'
-    : (Parser.ROTULOS[l.categoria] || l.categoria);
+  const nome = rotuloDe(l);
   const icone = Icones.svg(ehTransferencia ? 'transferencia' : iconeDe(l.categoria));
   const sinal = l.tipo === 'receita' ? '+' : (ehTransferencia ? '' : '−');
 
@@ -364,9 +368,22 @@ function renderTransacoes() {
 }
 
 function renderizar() {
-  // Seguro chamar sempre: a idempotência é por competência (AAAA-MM), então
-  // redesenhar não lança o aluguel de novo. Vem antes para as somas já o verem.
-  D.materializarRecorrencias(isoHoje());
+  /* Seguro chamar sempre: a idempotência é por competência (AAAA-MM), então
+     redesenhar não lança o aluguel de novo. Vem antes para as somas já o verem.
+
+     Embrulhado porque esta é a única ESCRITA de toda a função, e é a primeira
+     linha de um redesenho que roda antes de qualquer ouvinte ser registrado:
+     uma exceção aqui apagava o app inteiro, e a pessoa não conseguia nem
+     exportar para recuperar o que tinha. As rotas conhecidas estão fechadas por
+     dentro (cada fixa isolada em try/catch, acervo saneado na migração), mas foi
+     exatamente essa premissa — "já está fechado por dentro" — que falhou com o
+     saneamento de contas. O desenho em si fica sem rede de propósito: engolir
+     erro de desenho esconderia defeito nosso atrás de uma tela pela metade. */
+  try {
+    D.materializarRecorrencias(isoHoje());
+  } catch (e) {
+    console.error('não consegui lançar as contas fixas agora', e);
+  }
   $('#mes-nome').textContent =
     `${MESES[mesVisivel.mes]} ${mesVisivel.ano !== agora.getFullYear() ? mesVisivel.ano : ''}`.trim();
   $('#mes-prox').disabled = ehMesCorrente();
@@ -962,7 +979,7 @@ function enviar() {
 function apagarPorId(id) {
   const l = D.obterLancamento(id);
   if (!l) return;
-  const nome = Parser.ROTULOS[l.categoria] || l.categoria;
+  const nome = rotuloDe(l);
 
   // Uma parcela não se apaga sozinha: sumiria uma de doze e os meses seguintes
   // ficariam errados. Ou vai o parcelamento inteiro, ou nada.
@@ -1209,7 +1226,10 @@ function formFixas() {
     .map((c) => `<option value="${escaparAtributo(c.id)}">${escapar(c.nome)}</option>`)
     .join('');
 
-  return `
+  /* A lista vem primeiro de proposito: quem abre esta tela quase sempre quer
+     pausar ou remover o que ja existe, e nao cadastrar mais uma. Com o
+     formulario em cima, era preciso rolar cinco campos vazios para chegar nela. */
+  return `${lista}
     <p class="form-dica">Todo mês, no dia escolhido, o app lança sozinho quando
       você o abre.</p>
     <div class="form-sec">Nova conta fixa</div>
@@ -1233,9 +1253,8 @@ function formFixas() {
       <span>Conta</span>
       <select id="fixa-conta"><option value="">sem conta</option>${contas}</select>
     </label>
-    <div class="form-erro" id="fixa-erro" hidden></div>
-    <button class="btn-principal" id="fixa-criar">Criar conta fixa</button>
-    ${lista}`;
+    <div class="form-erro" id="fixa-erro" role="alert" hidden></div>
+    <button class="btn-principal" id="fixa-criar">Criar conta fixa</button>`;
 }
 
 /* A conta escolhida num select de conta; '' é "sem conta" e dá null. Conta de
@@ -1414,7 +1433,7 @@ function formTransferir() {
       <span>Descrição (opcional)</span>
       <input id="transf-descricao" type="text">
     </label>
-    <div class="form-erro" id="transf-erro" hidden></div>
+    <div class="form-erro" id="transf-erro" role="alert" hidden></div>
     <button class="btn-principal" id="transf-confirmar" type="button">Transferir</button>`;
 }
 
@@ -1749,9 +1768,13 @@ document.addEventListener('DOMContentLoaded', () => {
       formPagarFatura(Number(b.dataset.cartao), b.dataset.fatura));
   });
 
-  // Toque num lançamento (em qualquer tela) abre a folha para corrigir ou apagar.
+  /* Toque num lançamento (em qualquer tela) abre a folha para corrigir ou
+     apagar. O botão Pagar não precisa de guarda aqui: ele não fica dentro de
+     uma `.lanc`, então o closest abaixo não o encontra. Uma guarda para ele
+     seria código que não protege nada — e, se um dia houver um Pagar dentro da
+     linha, o `stopPropagation` do ouvinte acima tampouco resolveria, porque
+     não para outro ouvinte do MESMO elemento. */
   document.querySelector('main').addEventListener('click', (e) => {
-    if (e.target.closest('.btn-pagar')) return;
     const b = e.target.closest('.lanc');
     if (b) abrirForm('Corrigir lançamento', formEditar(b.dataset.id));
   });

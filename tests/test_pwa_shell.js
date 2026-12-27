@@ -189,7 +189,7 @@ function testarAchadosDaRevisao() {
 
   // Todo alvo de toque novo cumpre o piso.
   for (const [classe, piso] of [['.tile-cat', 44], ['.tecla', 44],
-    ['.btn-voltar', 44], ['.chip-conta', 44]]) {
+    ['.btn-voltar', 44], ['.chip-conta', 44], ['.btn-secundario', 44]]) {
     const m = css.match(new RegExp('\\' + classe + '\\s*\\{[^}]*min-height:\\s*(\\d+)px'));
     checar(`${classe} tem ao menos ${piso}px`,
       m !== null && Number(m[1]) >= piso, m ? m[1] + 'px' : 'sem min-height');
@@ -688,15 +688,16 @@ function testarCromo() {
     sem(regra('#menu')).includes('min-width:min(15rem,calc(100vw-1.5rem))'), regra('#menu'));
 
   checar('cache na versão v10 ou acima', /gastos-v([1-9]\d+)'/.test(sw));
-  checar('cache na versão v11 ou acima', /gastos-v(1[1-9]|[2-9]\d)'/.test(sw));
+  checar('cache na versão v12 ou acima',
+    /gastos-v(1[2-9]|[2-9]\d|\d{3,})'/.test(sw), sw.match(/gastos-v\d+/));
 
-  /* O botão vive no index.html, fora do alcance do teste de classes geradas.
-     E `display` na regra venceria o [hidden]: o botão apareceria sem duas
-     contas. */
-  checar('o botão de transferir tem alvo de toque de 44px',
-    sem(regra('.btn-secundario')).includes('min-height:44px'), regra('.btn-secundario'));
+  /* O piso de toque do botão de transferir é checado no laço tabelado de
+     testarAchadosDaRevisao, junto com os outros alvos novos. Aqui fica só o que
+     é dele: `display: flex` na regra venceria o atributo hidden, e o botão
+     apareceria mesmo sem duas contas. */
   checar('o botão de transferir escondido some de verdade',
-    sem(regra('.btn-secundario[hidden]')).includes('display:none'));
+    sem(regra('.btn-secundario[hidden]')).includes('display:none'),
+    regra('.btn-secundario[hidden]'));
 }
 
 // ---------------------------------------------------------------------------
