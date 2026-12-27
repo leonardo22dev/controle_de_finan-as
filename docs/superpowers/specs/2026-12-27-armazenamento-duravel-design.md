@@ -102,20 +102,49 @@ o passo mais difícil, logo no momento em que ela mais confia no app.
 
 ## Decisões
 
-1. **`navigator.storage.persist()` é chamado na carga**, e o resultado fica
-   visível para a pessoa numa linha de "saúde do armazenamento" no menu, junto
-   com o espaço estimado. Não há decisão a tomar aqui: chamar é estritamente
-   melhor que não chamar.
+1. **`navigator.storage.persist()` é pedido a partir de um gesto da pessoa, não
+   na carga**, e o estado fica visível numa folha de "armazenamento" no menu,
+   junto com o tamanho do acervo.
+
+   *Corrigido em 27/12/2026, durante a execução da Tarefa 1.* A redação original
+   desta decisão dizia "chamado na carga" e afirmava que não havia decisão a
+   tomar. Estava errada por dois motivos, os dois confirmados em pesquisa depois
+   que o implementador levantou a dúvida:
+
+   - O **Firefox mostra diálogo de permissão** no `persist()`, enquanto Chromium
+     e Safari decidem calados, e a promessa do Firefox fica *pendente* até
+     alguém responder — logo um `await` nela pode travar. Um diálogo de
+     permissão na primeira visita de quem ainda não tem dado nenhum é
+     exatamente o anti-objetivo 1 desta spec. Entre a letra desta decisão e um
+     anti-objetivo declarado, o anti-objetivo manda.
+   - O **espaço estimado não serve**: `navigator.storage.estimate()` não conta
+     `localStorage`, e o acervo inteiro é `localStorage`. A linha mostraria o
+     cache do service worker vestido de "seus dados". O número honesto é o
+     tamanho do próprio acervo, que não precisa de API nenhuma.
+
+   Consequência que esta spec assume: quem nunca encostar no assunto não ganha
+   persistência. O momento de pedir é a ação da barra de aviso (Decisão 2), que
+   só existe quando já há o que proteger — e é por isso que o pedido mora lá, e
+   não numa folha que quase ninguém abre.
 2. **A barra de aviso só aparece depois do primeiro lançamento**, e só enquanto o
    app não estiver instalado. O texto nomeia a consequência
    ("seus dados estão só nesta aba e o navegador pode apagá-los"), não o
    procedimento. Isto atende o anti-objetivo 1.
-3. **A transferência é a abordagem B.** Tocar em instalar com dados na mão baixa
+3. **A folha nunca diz "garantido" sem qualificar.** *(Acrescentada em
+   27/12/2026, mesma revisão.)* No iOS, `persisted() === true` **não** isenta do
+   corte de 7 dias: a página de prevenção de rastreamento da WebKit lista apenas
+   app na tela de início como isento e não menciona a permissão de
+   armazenamento persistente. A folha separa as duas proteções — persistência
+   contra remoção por pressão de espaço, instalação contra o corte de 7 dias.
+   Quem lesse "garantido" e deixasse o app numa aba seria induzido exatamente à
+   perda que esta leva existe para evitar.
+
+4. **A transferência é a abordagem B.** Tocar em instalar com dados na mão baixa
    o backup antes e explica por quê. O app instalado, se estiver vazio, troca a
    tela vazia padrão por uma que oferece importar backup.
-4. **O `alert()` de iOS de hoje sai** e dá lugar à barra. Um `alert()` é
+5. **O `alert()` de iOS de hoje sai** e dá lugar à barra. Um `alert()` é
    descartado e esquecido, e o atual nem diz o que está em jogo.
-5. **Nada bloqueia o lançamento em momento nenhum.**
+6. **Nada bloqueia o lançamento em momento nenhum.**
 
 ## O que fica a critério de quem constrói
 
