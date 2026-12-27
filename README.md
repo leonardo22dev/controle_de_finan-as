@@ -89,7 +89,7 @@ node tests\test_pwa_fluxo.js   # fluxo real: toque e frase -> lançamento
 node tests\test_icones.js      # moldura dos ícones, traços colados, categoria sem ícone
 ```
 
-São **1850 checagens** no total — 382 em Python, 1468 em JS. Todas rodam offline,
+São **1872 checagens** no total — 382 em Python, 1490 em JS. Todas rodam offline,
 sem chave de API.
 
 `test_pwa_fluxo.js` carrega o `app.js` e o `index.html` **de verdade** num DOM
