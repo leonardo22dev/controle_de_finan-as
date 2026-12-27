@@ -999,7 +999,9 @@ function testarContasFixas() {
     ['dia 99', { dia: '99' }, /dia/i],
     ['dia quebrado', { dia: '5.5' }, /dia/i],
   ]) {
-    const b = carregarApp({ confirmar: contar });
+    // No dia 30 de abril qualquer dia válido ou grande demais já "chegou":
+    // sem a checagem da tela, a pergunta sairia.
+    const b = carregarApp({ hoje: '2026-04-30', confirmar: contar });
     preencherFixa(b, campos);
     const erro = b.dom.porId('fixa-erro');
     checar(`${caso} nao cria`, b.D.recorrencias().length === 0);
@@ -1036,11 +1038,16 @@ function testarPerguntaRetroativa() {
   };
   const datas = (a) => a.D.estado().lancamentos.map((l) => l.data).join(',');
 
-  const sim = montar('2026-03-15', true, '5');
+  // false é o que confirm() devolve em Cancelar e também em Esc.
+  const sim = montar('2026-03-15', false, '5');
   checar('dia que ja chegou pergunta uma vez', sim.perguntas.length === 1,
     String(sim.perguntas.length));
   checar('a pergunta nomeia a fixa e o mes',
     String(sim.perguntas[0]).includes('Você já lançou aluguel de março?'),
+    sim.perguntas[0]);
+  checar('e diz o que cada botao faz',
+    /OK: ainda não, lançar agora\./.test(sim.perguntas[0])
+    && /Cancelar: já lancei à mão, não lançar\./.test(sim.perguntas[0]),
     sim.perguntas[0]);
   checar('"ja lancei" nao lanca nada', datas(sim.a) === '', datas(sim.a));
   checar('"ja lancei" grava a competencia corrente',
@@ -1050,39 +1057,50 @@ function testarPerguntaRetroativa() {
   checar('no mes seguinte sai so o mes novo', datas(abril) === '2026-04-05',
     datas(abril));
 
-  const nao = montar('2026-03-15', false, '5');
+  const nao = montar('2026-03-15', true, '5');
   checar('"nao lancei" lanca o mes corrente uma vez', datas(nao.a) === '2026-03-05',
     datas(nao.a));
   const denovo = nao.reabrir('2026-03-16');
   checar('reabrir nao lanca de novo', datas(denovo) === '2026-03-05', datas(denovo));
 
-  const hojeMesmo = montar('2026-03-15', true, '15');
+  const hojeMesmo = montar('2026-03-15', false, '15');
   checar('o proprio dia ja conta como chegado', hojeMesmo.perguntas.length === 1);
 
   // Dia 31 num mes de 30: vence no dia 30, entao no dia 30 ja chegou.
-  const curto = montar('2026-04-30', true, '31');
+  const curto = montar('2026-04-30', false, '31');
   checar('mes curto: dia 31 ja chegou no dia 30', curto.perguntas.length === 1);
   checar('mes curto: "ja lancei" nao lanca', datas(curto.a) === '', datas(curto.a));
 
-  const depois = montar('2026-03-15', true, '20');
-  checar('dia que nao chegou nao pergunta', depois.perguntas.length === 0,
-    String(depois.perguntas.length));
-  checar('e nada e lancado antes da hora', datas(depois.a) === '', datas(depois.a));
-  const noDia = depois.reabrir('2026-03-20');
-  checar('no dia, abrir o app lanca', datas(noDia) === '2026-03-20', datas(noDia));
+  // Dia que ainda não chegou: seja qual for a resposta que o confirm() daria,
+  // a fixa tem de sair no dia dela.
+  for (const resposta of [true, false]) {
+    const depois = montar('2026-03-05', resposta, '10');
+    const r = `(resposta ${resposta})`;
+    checar(`dia que nao chegou nao pergunta ${r}`, depois.perguntas.length === 0,
+      String(depois.perguntas.length));
+    checar(`nada e lancado antes da hora ${r}`, datas(depois.a) === '',
+      datas(depois.a));
+    checar(`a competencia fica em aberto ${r}`,
+      depois.a.D.recorrencias()[0].ultimaCompetencia === null,
+      String(depois.a.D.recorrencias()[0].ultimaCompetencia));
+    const noDia = depois.reabrir('2026-03-10');
+    checar(`no dia, abrir o app lanca ${r}`, datas(noDia) === '2026-03-10',
+      datas(noDia));
+  }
 }
 
 function testarPausarERemover() {
   grupo('pausar e remover fixa');
 
-  let resposta = false;
+  let resposta = true;          // na criação: OK, lançar agora
   let pergunta = '';
   const confirmar = (t) => { pergunta = t; return resposta; };
   const armazenamento = armazenamentoFalso();
   const a = carregarApp({ hoje: '2026-03-15', armazenamento, confirmar });
-  preencherFixa(a);               // resposta "nao lancei": sai o de marco
+  preencherFixa(a);               // sai o de março
 
   abrirFixas(a);
+  resposta = false;
   corpoDaFolha(a).querySelector('.btn-pausar-fixa').click();
   checar('pausar sem confirmar nao pausa', a.D.recorrencias().length === 1);
   resposta = true;

@@ -1240,9 +1240,12 @@ function salvarFixa() {
   const [ano, mes, dia] = hoje.split('-').map(Number);
   // Mesmo ajuste de mês curto que a materialização usa: dia 31 vence no 30.
   const chegou = Regras.diaValido(ano, mes, diaDoMes) <= dia;
-  const jaLancada = chegou && confirm(
+  // Cancelar e Esc dão a mesma resposta no confirm(), então a saída sem querer
+  // tem de ser a que não gasta: lançar o aluguel em dobro é o pior erro daqui.
+  const lancarAgora = chegou && confirm(
     `Você já lançou ${descricao} de ${MESES[mes - 1]}?\n\n`
-    + 'OK: já lancei, não lançar de novo.\nCancelar: ainda não, lançar agora.');
+    + 'Se já lançou, toque em Cancelar.\n\n'
+    + 'OK: ainda não, lançar agora.\nCancelar: já lancei à mão, não lançar.');
 
   try {
     D.criarRecorrencia({
@@ -1255,7 +1258,8 @@ function salvarFixa() {
       inicioEm: `${competencia}-01`,
       // Gravada já na criação: corrigir depois abriria espaço para o
       // lançamento sair em dobro.
-      ultimaCompetencia: jaLancada ? competencia : null,
+      // Sem o `chegou &&`, a fixa que ainda vai vencer pularia este mês.
+      ultimaCompetencia: chegou && !lancarAgora ? competencia : null,
     });
   } catch (e) {
     return falhar(e.message);
