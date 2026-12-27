@@ -810,7 +810,7 @@
       // contas
       contas, obterConta, criarConta, arquivarConta, resolverConta, saldoConta,
       // fixas
-      recorrencias, criarRecorrencia, pausarRecorrencia, removerRecorrencia,
+      recorrencias, obterRecorrencia, criarRecorrencia, pausarRecorrencia, removerRecorrencia,
       materializarRecorrencias,
       // lançamentos
       registrar, transferir, obterLancamento, apagarId, apagarUltimo, apagarGrupo, editar,
