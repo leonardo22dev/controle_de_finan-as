@@ -1605,6 +1605,156 @@ function testarEditarFaturaPaga() {
 
 // ---------------------------------------------------------------------------
 
+/* Duas abas são dois criarDados sobre o MESMO armazenamento. */
+function testarDuasAbas() {
+  grupo('duas abas');
+  const gasto = (valorCentavos, data) => ({ tipo: 'gasto', valorCentavos,
+    categoria: 'mercado', data: data || '2026-12-01' });
+  const valores = (lista) => lista.map((l) => l.valorCentavos);
+  const gravado = (arm) => JSON.parse(arm._bruto()[CHAVE]);
+  const mensagem = (fn) => {
+    try { fn(); return 'não jogou'; } catch (e) { return e.message; }
+  };
+  const contar = (arm, metodo) => {
+    const original = arm[metodo];
+    const conta = { vezes: 0 };
+    arm[metodo] = (...args) => { conta.vezes++; return original(...args); };
+    return conta;
+  };
+
+  // 1. a segunda aba não apaga o lançamento da primeira
+  const arm = armazenamentoFalso();
+  const A = criarDados(arm); const B = criarDados(arm);
+  A.registrar({ tipo: 'gasto', valorCentavos: 1000, categoria: 'mercado', data: '2026-12-01' });
+  B.registrar({ tipo: 'gasto', valorCentavos: 2000, categoria: 'transporte', data: '2026-12-02' });
+  const C = criarDados(arm);
+  checar('as duas abas lançam e nada some', C.estado().lancamentos.length === 2,
+    String(C.estado().lancamentos.length));
+  checar('a soma bate', soma(C.estado().lancamentos.map((l) => l.valorCentavos)) === 3000);
+
+  // 2. ids não colidem entre abas  (proximoId é "maior + 1")
+  const ids = C.estado().lancamentos.map((l) => l.id);
+  checar('ids não colidem', ids[0] !== ids[1], JSON.stringify(ids));
+
+  // 3. a aba velha não ressuscita o que a outra apagou
+  const arm3 = armazenamentoFalso();
+  const [apagado] = criarDados(arm3).registrar(gasto(1000));
+  const A3 = criarDados(arm3); const B3 = criarDados(arm3);
+  B3.apagarId(apagado);
+  A3.registrar(gasto(2000));
+  checar('aba velha não ressuscita o apagado',
+    igual(valores(gravado(arm3).lancamentos), [2000]),
+    JSON.stringify(valores(gravado(arm3).lancamentos)));
+
+  // 4. mesma fatura duas vezes: a aba velha é recusada
+  const arm4 = armazenamentoFalso();
+  const S = criarDados(arm4);
+  const cc = S.criarConta({ nome: 'Nubank', tipo: 'corrente', saldoInicialCentavos: 100000 });
+  const cartao = S.criarConta({
+    nome: 'Visa', tipo: 'cartao', diaFechamento: 10, diaVencimento: 17,
+  });
+  S.registrar({ ...gasto(5000, '2026-03-05'), contaId: cartao });
+  const A4 = criarDados(arm4); const B4 = criarDados(arm4);
+  A4.pagarFatura(cartao, cc, '2026-03-17', '2026-03-17');
+  const recusa = mensagem(() => B4.pagarFatura(cartao, cc, '2026-03-17', '2026-03-17'));
+  checar('a aba velha não paga a mesma fatura de novo',
+    recusa === 'a fatura de 2026-03-17 já foi paga', recusa);
+  const pagamentos = gravado(arm4).lancamentos.filter((l) => l.tipo === 'transferencia');
+  checar('fica um pagamento só', pagamentos.length === 1, String(pagamentos.length));
+
+  // A recusa não pode deixar o contador de profundidade preso: se deixasse,
+  // a aba pararia de reler e de gravar até ser recarregada.
+  B4.registrar(gasto(700));
+  checar('depois de uma recusa a aba segue relendo e gravando',
+    gravado(arm4).lancamentos.length === 3,
+    String(gravado(arm4).lancamentos.length));
+
+  // 5. reentrância: pagarFatura chama transferir e mesmo assim grava uma vez
+  S.recarregar();
+  S.registrar({ ...gasto(3000, '2026-04-05'), contaId: cartao });
+  const A5 = criarDados(arm4);
+  const gravacoes = contar(arm4, 'setItem');
+  const leituras = contar(arm4, 'getItem');
+  A5.pagarFatura(cartao, cc, '2026-04-17', '2026-04-17');
+  checar('pagar a fatura grava uma vez só', gravacoes.vezes === 1, String(gravacoes.vezes));
+  checar('pagar a fatura relê uma vez só', leituras.vezes === 1, String(leituras.vezes));
+
+  // 6 e 7. releitura que não presta: fica o que está na memória
+  const semReleitura = (rotulo, getItem) => {
+    const a = armazenamentoFalso();
+    criarDados(a).registrar(gasto(1000));
+    const aba = criarDados(a);
+    a.getItem = getItem;
+    // O aviso no console é esperado; calado para a saída da bateria ficar limpa.
+    const erro = console.error;
+    console.error = () => {};
+    aba.registrar(gasto(2000));
+    console.error = erro;
+    checar(rotulo + ': a memória é mantida',
+      igual(valores(aba.estado().lancamentos), [1000, 2000]),
+      JSON.stringify(valores(aba.estado().lancamentos)));
+    checar(rotulo + ': não grava um acervo vazio por cima',
+      igual(valores(gravado(a).lancamentos), [1000, 2000]),
+      JSON.stringify(valores(gravado(a).lancamentos)));
+  };
+  semReleitura('releitura ilegível', () => 'xxx');
+  semReleitura('releitura que lança', () => { throw new Error('bloqueado'); });
+  // JSON válido que não é acervo: migrar() devolveria o vazio.
+  semReleitura('releitura sem lançamentos', () => '{}');
+
+  // 8. gravação recusada: a operação seguinte não relê
+  const arm8 = armazenamentoFalso();
+  const aba8 = criarDados(arm8);
+  const gravar = arm8.setItem;
+  arm8.setItem = () => { arm8.setItem = gravar; throw new Error('cota cheia'); };
+  aba8.registrar(gasto(1000));
+  aba8.recarregar();
+  checar('gravação recusada: recarregar não joga fora o lançamento preso',
+    igual(valores(aba8.estado().lancamentos), [1000]),
+    JSON.stringify(valores(aba8.estado().lancamentos)));
+  aba8.registrar(gasto(2000));
+  checar('gravação recusada: o lançamento preso continua na memória',
+    igual(valores(aba8.estado().lancamentos), [1000, 2000]),
+    JSON.stringify(valores(aba8.estado().lancamentos)));
+  checar('gravação recusada: a seguinte grava os dois',
+    !!arm8._bruto()[CHAVE]
+    && igual(valores(gravado(arm8).lancamentos), [1000, 2000]), arm8._bruto()[CHAVE]);
+  criarDados(arm8).registrar(gasto(3000));
+  aba8.registrar(gasto(4000));
+  checar('gravação que volta a dar certo religa a releitura',
+    gravado(arm8).lancamentos.length === 4, String(gravado(arm8).lancamentos.length));
+
+  // recarregar(): é o que o ouvinte de storage vai chamar
+  const arm9 = armazenamentoFalso();
+  const A9 = criarDados(arm9); const B9 = criarDados(arm9);
+  B9.registrar(gasto(1000));
+  const gravacoes9 = contar(arm9, 'setItem');
+  const novo = A9.recarregar();
+  checar('recarregar devolve o que a outra aba gravou',
+    !!novo && novo === A9.estado() && novo.lancamentos.length === 1,
+    JSON.stringify(novo));
+  checar('recarregar não grava nada', gravacoes9.vezes === 0, String(gravacoes9.vezes));
+
+  // Conta fixa atrasada: o registrar de dentro do laço não pode reler, senão a
+  // marca de competência vai parar num objeto que já foi descartado.
+  const arm10 = armazenamentoFalso();
+  const A10 = criarDados(arm10);
+  A10.criarRecorrencia({ valorCentavos: 900, diaDoMes: 5, inicioEm: '2026-01-01' });
+  A10.materializarRecorrencias('2026-03-20');
+  checar('fixa atrasada lança os três meses',
+    gravado(arm10).lancamentos.length === 3, String(gravado(arm10).lancamentos.length));
+  checar('fixa atrasada: a marca anda',
+    gravado(arm10).recorrencias[0].ultimaCompetencia === '2026-03',
+    String(gravado(arm10).recorrencias[0].ultimaCompetencia));
+  // Roda em toda abertura do app: sem pendência, não pode gravar.
+  const gravacoes10 = contar(arm10, 'setItem');
+  criarDados(arm10).materializarRecorrencias('2026-03-20');
+  checar('fixa sem pendência não grava', gravacoes10.vezes === 0,
+    String(gravacoes10.vezes));
+}
+
+// ---------------------------------------------------------------------------
+
 function main() {
   console.log('='.repeat(60));
   console.log('  finance-bot · camada de dados do PWA');
@@ -1626,6 +1776,7 @@ function main() {
   testarEditar();
   testarEditarGuardas();
   testarEditarFaturaPaga();
+  testarDuasAbas();
 
   console.log('\n' + '='.repeat(60));
   if (falhas.length) {
