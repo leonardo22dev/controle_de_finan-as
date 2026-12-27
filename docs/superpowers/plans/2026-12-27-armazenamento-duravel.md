@@ -122,7 +122,10 @@ git commit -m "feat(pwa): pedir persistencia e mostrar a saude do armazenamento"
 
 **Interfaces:**
 - Consumes: `jaInstalado()` e `ehIOS()`, que já existem em `pwa/app.js:1667-1669`.
-- Produces: `function deveAvisarArmazenamento(): boolean` e `function renderAvisoArmazenamento(): void`.
+- Produces: `function temLancamentos(): boolean` (existe pelo menos um lançamento no acervo inteiro),
+  `function deveAvisarArmazenamento(): boolean` (`!jaInstalado() && temLancamentos()`) e
+  `function renderAvisoArmazenamento(): void`. A Tarefa 3 consome `temLancamentos()`, não o predicado
+  da barra: no fluxo de instalação o "não instalado" já é verdade por construção.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -143,8 +146,9 @@ Expected: FAIL — o elemento não existe
 
 - [ ] **Step 3: Implement `deveAvisarArmazenamento()`**
 
-Verdadeiro quando **não** está instalado **e** existe pelo menos um lançamento
-no acervo inteiro — não no mês visível. Navegar para um mês vazio não pode
+`temLancamentos()` é verdadeiro quando existe pelo menos um lançamento no
+acervo inteiro; `deveAvisarArmazenamento()` é `!jaInstalado() && temLancamentos()`.
+O acervo inteiro — não no mês visível. Navegar para um mês vazio não pode
 fazer o aviso sumir.
 
 - [ ] **Step 4: Implement the bar in `pwa/index.html` + `pwa/styles.css`, rendered by `renderAvisoArmazenamento()`**
@@ -174,7 +178,7 @@ git commit -m "feat(pwa): barra de aviso so quando ha dado a perder"
 - Test: `tests/test_pwa_fluxo.js`, `tests/test_pwa_shell.js`
 
 **Interfaces:**
-- Consumes: `exportar()` (`pwa/app.js:1012`), `jaInstalado()`, e `deveAvisarArmazenamento()` da Tarefa 2.
+- Consumes: `exportar()` (`pwa/app.js:1012`), `jaInstalado()`, e `temLancamentos()` da Tarefa 2.
 - Produces: nada que tarefas posteriores consumam — é a última.
 
 - [ ] **Step 1: Write the failing tests**
