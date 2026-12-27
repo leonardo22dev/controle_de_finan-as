@@ -1885,11 +1885,23 @@ function trocarTela(qual) {
    redesenha. Nunca grava: um ouvinte que grava fica ecoando entre as abas.
    A folha de formulário aberta fica como está, para não jogar fora o que a
    pessoa está digitando. */
-window.addEventListener('storage', (e) => {
-  if (e.key !== null && e.key !== D.CHAVE) return;
+const atualizar = () => {
   D.recarregar();
   desenhar();   // não renderizar(): a materialização das fixas grava
+};
+
+window.addEventListener('storage', (e) => {
+  if (e.key !== null && e.key !== D.CHAVE) return;
+  atualizar();
 });
+
+/* Só o `storage` não basta: aba congelada em segundo plano não roda tarefa
+   nenhuma e o evento não é reenviado na volta; a restaurada do bfcache perdeu
+   todos. No celular é o caso comum, então a volta à tela também relê. */
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) atualizar();
+});
+window.addEventListener('pageshow', (e) => { if (e.persisted) atualizar(); });
 
 let promptInstalar = null;
 

@@ -2910,6 +2910,37 @@ function testarAbaParada() {
     valorCentavos: 900, diaDoMes: 1, inicioEm: '2026-01-01' }));
   checar('o ouvinte não grava nem com conta fixa por lançar', vezes === 0, String(vezes));
 
+  /* Aba congelada ou restaurada do bfcache não recebe o `storage` que perdeu:
+     aqui ele não é disparado, só a volta. */
+  const voltar = (acordar) => {
+    const d = duas();
+    lancar(d.outra);
+    // Fixa vencida: um redesenho com renderizar() a lançaria, que é gravação.
+    d.outra.D.criarRecorrencia({ descricao: 'aluguel', valorCentavos: 900,
+      diaDoMes: 1, inicioEm: '2026-01-01' });
+    let gravacoes = 0;
+    const gravar = d.armazenamento.setItem;
+    d.armazenamento.setItem = (k, v) => { gravacoes++; gravar(k, v); };
+    acordar(d.parada);
+    return { t: tela(d.parada), gravacoes };
+  };
+  const visibilidade = (escondida) => (a) => {
+    a.dom.document.hidden = escondida;
+    a.dom.raiz.dispatchEvent('visibilitychange');
+  };
+
+  let v = voltar(visibilidade(false));
+  checar('a aba que volta a ficar visível se atualiza', /43,21/.test(v.t), v.t.slice(0, 140));
+  checar('e não grava ao voltar', v.gravacoes === 0, String(v.gravacoes));
+  v = voltar(visibilidade(true));
+  checar('ficar escondida não redesenha', !/43,21/.test(v.t), v.t.slice(0, 140));
+  v = voltar((a) => a.disparar('pageshow', { persisted: true }));
+  checar('a página restaurada do bfcache se atualiza', /43,21/.test(v.t), v.t.slice(0, 140));
+  checar('e não grava ao ser restaurada', v.gravacoes === 0, String(v.gravacoes));
+  // Na carga comum o app acabou de ler: não há o que atualizar.
+  v = voltar((a) => a.disparar('pageshow', { persisted: false }));
+  checar('pageshow sem bfcache é ignorado', !/43,21/.test(v.t), v.t.slice(0, 140));
+
   /* A folha de edição também é uma foto: o que a pessoa mudou se mede contra o
      que foi desenhado, não contra o registro que o evento releu. */
   const e = duas();
