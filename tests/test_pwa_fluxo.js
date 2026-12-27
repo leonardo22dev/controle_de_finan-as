@@ -886,6 +886,177 @@ function testarPagarFaturaDeIdTorto() {
     || JSON.stringify(b.D.faturasEmAberto(2)));
 }
 
+/* ---------------------------------------------- id com aspas, leva 3 -----
+ *
+ * Tres sites da MESMA classe: id que o usuario controla interpolado cru num
+ * atributo, aspa fecha o atributo cedo, a leitura devolve o pedaco e a acao
+ * cai na linha errada. Os testes abaixo sao de COMPORTAMENTO de proposito:
+ * conferir o HTML do atributo passa verde com o defeito no lugar quando a
+ * fixture nao tem aspa, e foi assim que este ramo ja produziu assercao cega.
+ * Aqui a pergunta e sempre "onde o dinheiro caiu".
+ */
+
+/* MEDIDO antes do conserto, com as contas `1"x` (Primeira) e `1` (Segunda):
+   o atributo virava data-conta="1", Number("1") dava 1, e o gasto saia da
+   SEGUNDA — a bolha dizia "· Segunda" e nao havia erro nenhum na tela.
+   Com `a"b` e `a` o estrago era outro: Number("a") dava NaN e o lancamento
+   morria em "conta NaN nao existe", sem debitar ninguem. Os dois formatos
+   estao cobertos porque so o primeiro move dinheiro para a conta errada. */
+function testarChipDeContaComAspas() {
+  grupo('chip de conta com aspas no id');
+
+  const duas = (ids) => ([
+    { id: ids[0], nome: 'Primeira', tipo: 'corrente',
+      saldoInicialCentavos: 100000, arquivada: false },
+    { id: ids[1], nome: 'Segunda', tipo: 'corrente',
+      saldoInicialCentavos: 100000, arquivada: false },
+  ]);
+  const montar = (contas) => {
+    const a = carregarApp({ hoje: '2026-12-20' });
+    a.D.substituir({ versao: 3, lancamentos: [], orcamentos: [],
+      recorrencias: [], contas });
+    a.renderizar();
+    a.abrirFolha();
+    a.dom.clicar('tile-mercado');
+    return a;
+  };
+  // Toca no chip e digita 10,00 no teclado, como o dedo faz.
+  const lancarDezNoChip = (a, qual) => {
+    const chips = a.dom.porId('fileira-contas').filhos;
+    chips[qual].click();
+    for (const d of ['1', '0', '0', '0']) a.dom.clicar('tecla-' + d);
+    a.dom.porId('btn-lancar').click();
+  };
+
+  // Prefixo numerico: a truncagem produz um id que existe de verdade.
+  const a = montar(duas(['1"x', 1]));
+  const chips = a.dom.porId('fileira-contas').filhos;
+  checar('o chip leva o id da conta inteiro',
+    chips[0].dataset.conta === '1"x', JSON.stringify(chips[0].dataset.conta));
+  checar('e cada chip tem id proprio na arvore',
+    chips[0].id !== chips[1].id,
+    chips.map((c) => c.id).join(' == '));
+
+  lancarDezNoChip(a, 0);
+  const l = a.D.estado().lancamentos;
+  checar('o gasto fica preso a conta tocada',
+    l.length === 1 && l[0].contaId === '1"x',
+    JSON.stringify(l.map((x) => x.contaId)));
+  checar('a conta tocada e debitada',
+    a.D.saldoConta('1"x') === 99000, String(a.D.saldoConta('1"x')));
+  checar('e o saldo da vizinha nao muda',
+    a.D.saldoConta(1) === 100000, String(a.D.saldoConta(1)));
+
+  // Prefixo nao numerico: o mesmo site, o outro estrago.
+  const b = montar(duas(['a"b', 'a']));
+  lancarDezNoChip(b, 0);
+  checar('id de aspas sem prefixo numerico tambem debita a propria conta',
+    b.D.saldoConta('a"b') === 99000,
+    String(b.D.saldoConta('a"b')) + ' / bolha: '
+    + (b.dom.porId('folha-resposta').filhos || [])
+      .map((f) => limpo(f.innerHTML)).join(' | '));
+  checar('e tambem deixa a vizinha quieta',
+    b.D.saldoConta('a') === 100000, String(b.D.saldoConta('a')));
+}
+
+/* MEDIDO antes do conserto, com as contas `a"b` (ComAspas) e `a` (Vizinha):
+   o data-conta virava "a", D.obterConta achava a VIZINHA, o confirm perguntava
+   "Arquivar \"Vizinha\"?" para quem tocou na linha da ComAspas, e era a
+   Vizinha que ia para o arquivo. Sem aspas na tela, sem erro. */
+function testarArquivarContaComAspas() {
+  grupo('arquivar conta com aspas no id');
+
+  const perguntas = [];
+  const a = carregarApp({ hoje: '2026-12-20',
+    confirmar: (m) => { perguntas.push(String(m)); return true; } });
+  a.D.substituir({ versao: 3, lancamentos: [], orcamentos: [], recorrencias: [],
+    contas: [
+      { id: 'a"b', nome: 'ComAspas', tipo: 'corrente',
+        saldoInicialCentavos: 0, arquivada: false },
+      { id: 'a', nome: 'Vizinha', tipo: 'corrente',
+        saldoInicialCentavos: 0, arquivada: false }] });
+  a.renderizar();
+  a.dom.clicar('menu-btn');
+  a.dom.clicar('nova-conta');
+
+  const botoes = corpoDaFolha(a).querySelectorAll('.btn-arquivar');
+  checar('o botao de arquivar leva o id inteiro',
+    botoes.length === 2 && botoes[0].dataset.conta === 'a"b',
+    JSON.stringify(botoes.map((x) => x.dataset.conta)));
+
+  botoes[0].click();   // clique de verdade, pelo dom-falso
+  const achar = (id) => a.D.estado().contas.find((c) => String(c.id) === String(id));
+  checar('o confirm nomeia a conta da propria linha',
+    perguntas.length === 1 && perguntas[0].includes('ComAspas'),
+    JSON.stringify(perguntas));
+  checar('arquivar a de aspas arquiva ela mesma',
+    achar('a"b').arquivada === true, JSON.stringify(achar('a"b')));
+  checar('e NAO arquiva a vizinha',
+    achar('a').arquivada === false, JSON.stringify(achar('a')));
+}
+
+/* MEDIDO antes do conserto. Com a origem `o"1` sozinha: o value virava "o",
+   Number("o") dava NaN, a folha mostrava "conta NaN nao existe" e o cartao
+   ficava impagavel — e a linha do saldo sumia ao escolher a origem.
+   Com `3"x` (AOrigem) e uma conta `3` (BVizinha): a fatura FECHAVA, mas os
+   R$ 250,00 saiam da BVizinha, calados. Por isso a prova e a fatura fechando
+   e o saldo das duas contas, nunca o HTML do <option>. */
+function testarPagarComOrigemDeIdTorto() {
+  grupo('pagar fatura com conta de origem de id com aspas');
+
+  const compra = { id: 1, tipo: 'gasto', valorCentavos: 25000,
+    categoria: 'compras', descricao: 'tenis', data: '2026-12-01', contaId: 9,
+    contaDestinoId: null, faturaEm: '2026-12-17', parcelaGrupo: null,
+    parcelaNum: null, parcelaTotal: null, recorrenciaId: null };
+  const visa = { id: 9, nome: 'Visa', tipo: 'cartao', saldoInicialCentavos: 0,
+    diaFechamento: 10, diaVencimento: 17, arquivada: false };
+  const montar = (origens) => {
+    const a = carregarApp({ hoje: '2026-12-20' });
+    a.D.substituir({ versao: 3, orcamentos: [], recorrencias: [],
+      contas: [...origens, visa], lancamentos: [compra] });
+    a.renderizar();
+    a.dom.porId('faturas-conteudo').querySelector('.btn-pagar').click();
+    return a;
+  };
+
+  const a = montar([{ id: 'o"1', nome: 'Origem', tipo: 'corrente',
+    saldoInicialCentavos: 500000, arquivada: false }]);
+  const opcoes = a.dom.porId('pagar-origem').querySelectorAll('option');
+  checar('a opcao de origem leva o id inteiro',
+    opcoes.length === 1 && opcoes[0].value === 'o"1',
+    JSON.stringify(opcoes.map((o) => o.value)));
+
+  // Escolher a origem dispara o change, que reescreve a linha do saldo.
+  a.dom.digitar('pagar-origem', opcoes[0].value);
+  checar('a linha do saldo sobrevive a escolha da origem',
+    String(a.dom.porId('pagar-saldo').textContent).includes('Origem'),
+    JSON.stringify(String(a.dom.porId('pagar-saldo').textContent)));
+
+  a.dom.clicar('pagar-confirmar');
+  checar('o cartao continua pagavel: a fatura fecha',
+    a.D.faturaPaga(9, '2026-12-17') === true,
+    String((a.dom.porId('pagar-erro') || {}).textContent || ''));
+  checar('a fatura sai da lista de abertas',
+    a.D.faturasEmAberto(9).length === 0,
+    JSON.stringify(a.D.faturasEmAberto(9)));
+  checar('e o dinheiro sai da conta de origem',
+    a.D.saldoConta('o"1') === 475000, String(a.D.saldoConta('o"1')));
+
+  /* Prefixo numerico: aqui a fatura fechava mesmo com o defeito, e por isso
+     "a fatura fecha" sozinho nao bastaria. O que denuncia e de QUAL conta o
+     dinheiro saiu. */
+  const b = montar([
+    { id: '3"x', nome: 'AOrigem', tipo: 'corrente',
+      saldoInicialCentavos: 500000, arquivada: false },
+    { id: 3, nome: 'BVizinha', tipo: 'corrente',
+      saldoInicialCentavos: 500000, arquivada: false }]);
+  b.dom.clicar('pagar-confirmar');
+  checar('com vizinha de id truncavel, paga pela origem escolhida',
+    b.D.saldoConta('3"x') === 475000, String(b.D.saldoConta('3"x')));
+  checar('e a vizinha nao paga a fatura de ninguem',
+    b.D.saldoConta(3) === 500000, String(b.D.saldoConta(3)));
+}
+
 function testarInicioConfianca() {
   grupo('tela de Inicio na direcao Confianca');
   const a = carregarApp();
@@ -2111,6 +2282,9 @@ function main() {
   testarDirecaoConfianca();
   testarPagarCom();
   testarPagarFaturaDeIdTorto();
+  testarChipDeContaComAspas();
+  testarArquivarContaComAspas();
+  testarPagarComOrigemDeIdTorto();
   testarInicioConfianca();
   testarTransacoesConfianca();
   testarCromoConfianca();

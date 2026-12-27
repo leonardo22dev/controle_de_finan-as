@@ -840,10 +840,14 @@ function lembrarConta(id) {
   }
 }
 
-/* Qual conta está marcada no passo do valor agora. */
+/* Qual conta está marcada no passo do valor agora.
+   `idDaConta` e não `Number`: o dataset só devolve texto, e a conta guarda o id
+   como ele está no acervo. Com `Number`, um id de backup que não é número vira
+   NaN e o lançamento morre em "conta NaN não existe" — ou, pior, um id como
+   `1"x` cortado em `1` vira o número 1 e o gasto sai da conta do VIZINHO. */
 function contaEscolhida() {
   const marcado = $('#passo-valor').querySelector('.chip-conta.ativo');
-  return marcado ? Number(marcado.dataset.conta) : null;
+  return marcado ? idDaConta(marcado.dataset.conta) : null;
 }
 
 const TECLAS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', 'apagar'];
@@ -875,12 +879,17 @@ function renderPassoValor(categoria) {
        que "cartao" vem antes de "corrente" no alfabeto. */
     const padrao = (contas.find((c) => c.tipo !== 'cartao') || contas[0]).id;
     const marcada = contaLembrada() === null ? padrao : contaLembrada();
+    /* `escaparAtributo` nos DOIS: o id da conta vem do acervo e o saneamento
+       não reescreve id que serve, então uma aspa nele fechava o atributo cedo.
+       No `data-conta` isso mandava o gasto para outra conta; no `id`, os dois
+       chips viravam `chip-conta-a` e deixavam de ser endereçáveis. */
     fileira = `
       <div class="fileira-contas" id="fileira-contas" role="group"
            aria-label="De qual conta saiu">
         ${contas.map((c) => `
           <button class="chip-conta${String(c.id) === String(marcada) ? ' ativo' : ''}"
-                  id="chip-conta-${c.id}" data-conta="${c.id}" type="button"
+                  id="chip-conta-${escaparAtributo(c.id)}"
+                  data-conta="${escaparAtributo(c.id)}" type="button"
                   aria-pressed="${String(c.id) === String(marcada)}">
             ${escapar(c.nome)}
           </button>`).join('')}
@@ -1066,11 +1075,16 @@ function formConta() {
   let lista = '';
   if (existentes.length) {
     lista = '<div class="form-sec">Suas contas</div>';
+    /* `escaparAtributo` no id: sem ele, uma aspa fechava o `data-conta` cedo e
+       o pedaço que sobrava podia ser o id de OUTRA conta — o toque em arquivar
+       numa linha arquivava a vizinha, e o confirm() mostrava o nome da vizinha
+       como se fosse essa. O handler já resolve o id por `D.obterConta`. */
     for (const c of existentes) {
       lista += `
         <div class="form-conta">
           <span>${escapar(c.nome)} <span class="conta-tipo">${TIPO_ROTULO[c.tipo]}</span></span>
-          <button class="btn-arquivar" data-conta="${c.id}">arquivar</button>
+          <button class="btn-arquivar"
+                  data-conta="${escaparAtributo(c.id)}">arquivar</button>
         </div>`;
     }
   }
@@ -1365,10 +1379,14 @@ function formPagarFatura(cartaoId, faturaEm) {
       ou dinheiro) para pagar a fatura. Crie uma no menu, em Contas e cartões.</p>`;
   }
 
-  // Só o nome: o <select> não quebra linha, e nome + saldo saía cortado em
-  // tela estreita. O saldo vai na linha de baixo.
+  /* Só o nome: o <select> não quebra linha, e nome + saldo saía cortado em
+     tela estreita. O saldo vai na linha de baixo.
+     `escaparAtributo` no value porque o id da conta de ORIGEM vem do acervo:
+     uma aspa fechava o value cedo, e o pagamento ou morria em "conta NaN não
+     existe" (cartão impagável) ou, quando o pedaço restante era o id de outra
+     conta, tirava o dinheiro da conta errada sem dizer nada. */
   const opcoes = origens
-    .map((c) => `<option value="${c.id}">${escapar(c.nome)}</option>`)
+    .map((c) => `<option value="${escaparAtributo(c.id)}">${escapar(c.nome)}</option>`)
     .join('');
 
   return `
@@ -1391,7 +1409,10 @@ function formPagarFatura(cartaoId, faturaEm) {
 function confirmarPagamento(cartaoId, faturaEm) {
   const erro = $('#pagar-erro');
   try {
-    D.pagarFatura(cartaoId, Number($('#pagar-origem').value), faturaEm, isoHoje());
+    /* `idDaConta` e não `Number`: o <select> só devolve texto, e a conta guarda
+       o id como ele está no acervo. Com `Number`, id que não é número vira NaN
+       e a fatura não fecha; e um id cortado como `3` pagaria pela conta errada. */
+    D.pagarFatura(cartaoId, idDaConta($('#pagar-origem').value), faturaEm, isoHoje());
   } catch (e) {
     erro.textContent = e.message;
     erro.hidden = false;
@@ -1757,7 +1778,10 @@ document.addEventListener('DOMContentLoaded', () => {
       $('#campos-cartao').hidden = e.target.value !== 'cartao';
     }
     if (e.target.id === 'pagar-origem') {
-      $('#pagar-saldo').textContent = saldoDaOrigem(Number(e.target.value));
+      /* Sem `Number`, como no `transf-destino` logo abaixo: `saldoDaOrigem` já
+         resolve o id por `D.obterConta`, e o Number virava NaN num id que não é
+         número — a linha do saldo sumia justo ao escolher a conta. */
+      $('#pagar-saldo').textContent = saldoDaOrigem(e.target.value);
     }
     if (e.target.id === 'transf-destino') {
       $('#transf-aviso').hidden = !destinoEhCartao(e.target.value);
