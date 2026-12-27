@@ -902,9 +902,10 @@ function testarCromo() {
      (v16). Sem subir o cache o aparelho continua servindo os arquivos velhos:
      antes o JS que mandava o gasto para a conta do vizinho, agora o que revoga
      o endereço do arquivo no mesmo tique do clique — e aí o backup da
-     instalação não salva nada, calado. */
-  checar('cache na versão v16 ou acima',
-    /gastos-v(1[6-9]|[2-9]\d|\d{3,})'/.test(sw), sw.match(/gastos-v\d+/));
+     instalação não salva nada, calado. O v17 é a frase da tela vazia que
+     prometia que os dados ainda estariam na aba antiga. */
+  checar('cache na versão v17 ou acima',
+    /gastos-v(1[7-9]|[2-9]\d|\d{3,})'/.test(sw), sw.match(/gastos-v\d+/));
 
   /* O piso de toque do botão de transferir é checado no laço tabelado de
      testarAchadosDaRevisao, junto com os outros alvos novos. Aqui fica só o que

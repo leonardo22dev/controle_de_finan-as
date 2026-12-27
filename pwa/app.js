@@ -351,19 +351,27 @@ function renderRecentes() {
      pode ter deixado o `localStorage` para trás, e só com o acervo INTEIRO
      vazio, porque num mês vazio de quem já tem lançamento a oferta mentiria.
 
-     O texto diz ONDE os dados ainda estão, e não só "escolha um arquivo":
-     quem instalou pela folha de compartilhamento do iOS nunca passou pela
-     barra e não tem arquivo nenhum para escolher. Sem esta frase, o seletor
-     sozinho é beco sem saída e o acervo fica na aba do Safari correndo o
-     relógio de 7 dias — adivinhar o caminho de volta é exatamente o que esta
-     tela existe para evitar.
+     O texto diz ONDE procurar os dados, e não só "escolha um arquivo": quem
+     instalou pela folha de compartilhamento do iOS nunca passou pela barra e
+     não tem arquivo nenhum para escolher. Sem esta frase, o seletor sozinho é
+     beco sem saída e o acervo fica na aba do Safari correndo o relógio de 7
+     dias — adivinhar o caminho de volta é exatamente o que esta tela existe
+     para evitar.
+
+     "PODEM ainda estar lá", nunca "ainda estão": é o mesmo relógio de 7 dias
+     que faz esta tela existir, e quem a abre no oitavo dia vai achar a aba
+     antiga vazia. Prometer o que não se pode conferir é o defeito que esta
+     leva passou três revisões consertando, e seria estranho reintroduzi-lo
+     justamente na frase que consertou o último. Daí também o "não deixe para
+     depois": a urgência aqui não é retórica, o relógio está correndo mesmo.
 
      "Importar dados" é o nome que o item de menu e o AVISO_DO_BACKUP usam.
      Dois nomes para a mesma ação seriam mais uma coisa a adivinhar. */
   const oferta = jaInstalado() && !temLancamentos()
-    ? '<p class="vazio-nota">Já usava pelo navegador? Os dados ainda estão lá: '
-      + 'abra o site no mesmo navegador de antes e use Exportar dados no menu. '
-      + 'Depois traga o arquivo para cá.</p>'
+    ? '<p class="vazio-nota">Já usava pelo navegador? Os dados podem ainda estar '
+      + 'lá — o navegador apaga sozinho depois de alguns dias, então não deixe '
+      + 'para depois. Abra o site no mesmo navegador de antes, use Exportar '
+      + 'dados no menu e traga o arquivo para cá.</p>'
       + '<button class="btn-secundario" id="importar-backup" type="button">'
       + 'Importar dados</button>'
     : '';

@@ -2776,10 +2776,20 @@ function testarTelaVaziaDoAppInstalado() {
      instalou pela folha de compartilhamento do iOS — o gesto que o próprio
      README ensina — nunca tocou na barra e por isso não tem arquivo nenhum: só
      o seletor de arquivo é beco sem saída, e o acervo fica na aba do Safari
-     correndo o relógio de 7 dias. */
-  checar('e diz onde os dados ainda estao, em vez de so pedir um arquivo',
-    /ainda estão lá/i.test(vazio(a).innerHTML)
+     correndo o relógio de 7 dias.
+
+     E o caminho de volta é apontado SEM prometer que ele leva a algum lugar: é
+     o mesmo relógio de 7 dias que pode já ter apagado a aba antiga. Dizer "os
+     dados ainda estão lá" a quem abre isto no oitavo dia é a mesma promessa
+     sem respaldo que esta leva passou três revisões consertando — e esta frase
+     é justamente a que consertou a última delas. */
+  checar('e aponta o caminho de volta sem prometer que os dados estao la',
+    /podem ainda estar lá/i.test(vazio(a).innerHTML)
+    && !/ainda estão lá/i.test(vazio(a).innerHTML)
     && /Exportar dados/.test(vazio(a).innerHTML), vazio(a).innerHTML);
+  checar('e avisa que esperar custa, porque o navegador apaga sozinho',
+    /apaga sozinho/i.test(vazio(a).innerHTML)
+    && /não deixe para depois/i.test(vazio(a).innerHTML), vazio(a).innerHTML);
 
   /* Dois nomes para a mesma ação são uma adivinhação a fazer, que é o que o
      objetivo acima proíbe: o botão, a frase do AVISO_DO_BACKUP e o item de menu
