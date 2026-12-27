@@ -41,6 +41,14 @@
 </div>
 
 <main>
+  <!-- Quem mostra é o renderAvisoArmazenamento. O parágrafo da instrução nasce
+       vazio para o leitor de tela anunciar o que o toque escrever nele. -->
+  <div class="aviso-armazenamento alerta" id="aviso-armazenamento" hidden>
+    <p id="aviso-armazenamento-texto">Seus lançamentos estão só neste navegador, e ele pode apagá-los.</p>
+    <button class="aviso-botao" id="aviso-armazenamento-acao" type="button">Instalar o app</button>
+    <p class="aviso-como" id="aviso-armazenamento-como" role="status"></p>
+  </div>
+
   <!-- ------------------------------------------------------------ início -->
   <section class="tela" id="tela-inicio">
     <div class="card">

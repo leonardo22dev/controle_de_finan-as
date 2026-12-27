@@ -251,6 +251,32 @@ main {
 
 .tela[hidden] { display: none; }
 
+/* Aviso de que há dado a perder. Rola com o conteúdo, para não espremer a tela
+   de quem usa fonte grande; o + mora no <nav>, fixo, e não sai do lugar. */
+.aviso-armazenamento[hidden] { display: none; }
+.aviso-armazenamento {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--e2) var(--e3);
+  padding: var(--e3) var(--e4);
+  margin-bottom: var(--e3);
+  border: 1px solid;
+  border-radius: var(--raio);
+  font-size: var(--t-sm);
+}
+.aviso-armazenamento.alerta { background: var(--aviso-bg); border-color: var(--aviso); }
+.aviso-armazenamento p { margin: 0; }
+#aviso-armazenamento-texto { flex: 1 1 12rem; font-weight: 600; }
+.aviso-botao {
+  min-height: 44px;
+  padding: 0 var(--e4);
+  border: 1px solid var(--aviso);
+  border-radius: var(--raio-pill);
+  color: var(--aviso);
+  font-weight: 600;
+}
+.aviso-como { flex-basis: 100%; }
+/* Vazio, ele segue na árvore de acessibilidade mas não deixa o vão da linha. */
+.aviso-como:empty { margin-top: calc(-1 * var(--e2)); }
+
 .card {
   background: var(--superficie);
   border: 1px solid var(--borda);

@@ -395,6 +395,7 @@ function renderizar() {
   renderCategorias();
   renderRecentes();
   renderTransacoes();
+  renderAvisoArmazenamento();
 }
 
 const TIPO_ROTULO = {
@@ -1090,7 +1091,7 @@ function tamanhoLegivel(bytes) {
   return `${(bytes / MB).toFixed(1).replace('.', ',')} MB`;
 }
 
-function textoDaSaude({ persistido, tamanho }, recusado) {
+function textoDaSaude({ persistido, tamanho }) {
   let html = persistido
     ? `<p class="form-dica"><strong>Protegido contra falta de espaço.</strong> O
         navegador não apaga seus dados para liberar espaço. Limpar os dados do
@@ -1106,11 +1107,10 @@ function textoDaSaude({ persistido, tamanho }, recusado) {
         Instalar o app na tela de início evita isso. Antes, exporte uma cópia
         pelo menu: o app instalado pode começar vazio.</p>`;
 
-  html += `<p class="form-dica">Seus dados ocupam ${tamanhoLegivel(tamanho)} neste
-    aparelho.</p>`;
-
-  if (recusado) {
-    html += '<p class="form-dica" role="status">O navegador não concedeu a proteção.</p>';
+  // Acervo vazio pesa uns 75 bytes e arredondaria para "1 KB" de nada.
+  if (temLancamentos()) {
+    html += `<p class="form-dica">Seus dados ocupam ${tamanhoLegivel(tamanho)} neste
+      aparelho.</p>`;
   }
   // Sem a API o botão não faria nada: melhor não oferecer.
   if (!persistido && navigator.storage && navigator.storage.persist) {
@@ -1124,17 +1124,50 @@ function textoDaSaude({ persistido, tamanho }, recusado) {
    abrirForm depois do await tomaria o lugar da folha que a pessoa abriu no
    meio tempo; escrever num elemento já descartado não aparece em lugar nenhum. */
 async function abrirSaudeDoArmazenamento() {
+  /* A região da recusa nasce vazia e fora do trecho que é reescrito: leitor de
+     tela só anuncia o que muda dentro de uma região que já existia. */
   abrirForm('Armazenamento',
-    '<div id="saude-armazenamento"><p class="form-dica">Verificando…</p></div>');
+    '<div id="saude-armazenamento"><p class="form-dica">Verificando…</p></div>'
+    + '<p class="form-dica" id="saude-recusa" role="status"></p>');
   const alvo = $('#saude-armazenamento');
   alvo.innerHTML = textoDaSaude(await saudeDoArmazenamento());
 }
 
 async function protegerDados(botao) {
   const alvo = $('#saude-armazenamento');
+  const recusa = $('#saude-recusa');
   botao.disabled = true;   // um diálogo por vez
   const concedido = await pedirPersistencia();
-  alvo.innerHTML = textoDaSaude(await saudeDoArmazenamento(), !concedido);
+  alvo.innerHTML = textoDaSaude(await saudeDoArmazenamento());
+  recusa.textContent = concedido ? '' : 'O navegador não concedeu a proteção.';
+}
+
+/* ------------------------------------------------- barra de aviso -------- */
+
+// O acervo inteiro, não o mês à vista: um mês vazio não apaga o que há a perder.
+const temLancamentos = () => D.estado().lancamentos.length > 0;
+
+const deveAvisarArmazenamento = () => !jaInstalado() && temLancamentos();
+
+/* Só mostra ou esconde: o texto é do index.html, e a instrução que o toque
+   escreveu precisa sobreviver ao redesenho. */
+function renderAvisoArmazenamento() {
+  $('#aviso-armazenamento').hidden = !deveAvisarArmazenamento();
+}
+
+/* O toque na barra é também o gesto que pede a persistência: a folha do menu
+   quase ninguém abre. O prompt() vem primeiro, sem await antes, porque só vale
+   enquanto o toque é recente — e persisted() já seria uma espera. */
+function agirNoAviso() {
+  if (promptInstalar) {
+    instalarApp();
+  } else {
+    $('#aviso-armazenamento-como').textContent = (ehIOS()
+      ? 'Toque em Compartilhar (o quadrado com seta) e escolha "Adicionar à Tela de Início".'
+      : 'No menu do navegador, procure "Instalar app" ou "Adicionar à Tela de Início".')
+      + ' Antes, exporte uma cópia pelo menu: o app instalado pode começar vazio.';
+  }
+  pedirPersistencia();
 }
 
 /* ------------------------------------------------------------ formulários */
@@ -1756,6 +1789,15 @@ const ehIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
 const jaInstalado = () => window.matchMedia('(display-mode: standalone)').matches
   || window.navigator.standalone === true;
 
+async function instalarApp() {
+  const pedido = promptInstalar;
+  if (!pedido) return;
+  promptInstalar = null;   // cada evento só serve uma vez
+  pedido.prompt();
+  await pedido.userChoice;
+  $('#instalar').hidden = true;
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   renderizar();
   $('#btn-enviar').innerHTML = Icones.svg('enviar', 20);
@@ -1916,19 +1958,8 @@ document.addEventListener('DOMContentLoaded', () => {
     abrirSaudeDoArmazenamento();
   });
 
-  $('#instalar').addEventListener('click', async () => {
-    if (!promptInstalar) return;
-    promptInstalar.prompt();
-    await promptInstalar.userChoice;
-    promptInstalar = null;
-    $('#instalar').hidden = true;
-  });
-
-  if (ehIOS() && !jaInstalado() && !localStorage.getItem('financebot.dica-ios')) {
-    localStorage.setItem('financebot.dica-ios', '1');
-    setTimeout(() => alert('Para instalar no iPhone: toque em Compartilhar '
-      + '(quadrado com seta) e escolha "Adicionar à Tela de Início".'), 800);
-  }
+  $('#instalar').addEventListener('click', instalarApp);
+  $('#aviso-armazenamento-acao').addEventListener('click', agirNoAviso);
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW:', e));

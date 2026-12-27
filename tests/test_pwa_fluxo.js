@@ -37,9 +37,11 @@ function relogio(hoje) {
 /* `armazenamento` repetido entre duas cargas é o mesmo aparelho reabrindo o
    app. `confirmar` recebe o texto do confirm() e devolve a resposta.
    `storage` é o navigator.storage de mentira; omitido, a API não existe —
-   como num Safari antigo. `instalado` é o app aberto pela tela de início. */
+   como num Safari antigo. `instalado` é o app aberto pela tela de início.
+   `temporizador` troca o setTimeout, que por padrão é mudo. */
 function carregarApp({ hoje, confirmar = () => true,
-  armazenamento = armazenamentoFalso(), storage, instalado = false } = {}) {
+  armazenamento = armazenamentoFalso(), storage, instalado = false,
+  userAgent = 'node', temporizador = () => {} } = {}) {
   const fonte = ['regras.js', 'dados.js', 'parser.js', 'icones.js']
     .map((a) => fs.readFileSync(path.join(PWA, a), 'utf8'))
     .join('\n;\n')
@@ -52,7 +54,7 @@ function carregarApp({ hoje, confirmar = () => true,
     + ' abrirFolha, fecharFolha, moverMes, ehMesCorrente, renderizar, iso, isoHoje,'
     + ' centavosComDigito, centavosSemDigito, contaLembrada, lembrarConta,'
     + ' lancarRapido, diaCompleto, pedirPersistencia, saudeDoArmazenamento,'
-    + ' Icones };';
+    + ' temLancamentos, Icones };';
 
   const dom = criarDomFalso();
   /* O que o app mostrou em alert(). O caminho da importação avisa por aí, e
@@ -85,22 +87,25 @@ function carregarApp({ hoje, confirmar = () => true,
       (ouvintesJanela[tipo] = ouvintesJanela[tipo] || []).push(fn);
     },
     matchMedia: () => ({ matches: false }),
-    navigator: { userAgent: 'node', standalone: instalado },
+    navigator: { userAgent, standalone: instalado },
   };
-  // Antes da carga: é na carga que o app pede a persistência.
+  // Antes da carga, para o espião pegar o que a carga chamar.
   if (storage) janela.navigator.storage = storage;
 
   // eslint-disable-next-line no-new-func
   const api = new Function('window', 'document', 'navigator', 'alert', 'confirm',
     'localStorage', 'setTimeout', 'Date', 'FileReader', fonte)(
     janela, dom.document, janela.navigator, (m) => avisos.push(String(m)), confirmar,
-    janela.localStorage, () => {}, hoje ? relogio(hoje) : Date, LeitorFalso,
+    janela.localStorage, temporizador, hoje ? relogio(hoje) : Date, LeitorFalso,
   );
 
   // Dispara o DOMContentLoaded, que é onde o app registra tudo.
   dom.raiz.dispatchEvent('DOMContentLoaded');
 
-  return { ...api, dom, janela, avisos };
+  /* O evento que o navegador manda quando o app pode ser instalado. */
+  const disparar = (tipo, evento) => (ouvintesJanela[tipo] || []).forEach((fn) => fn(evento));
+
+  return { ...api, dom, janela, avisos, disparar };
 }
 
 let passou = 0;
@@ -2297,6 +2302,7 @@ async function testarPersistencia() {
   let detalhe = '';
   try { semApi = carregarApp(); } catch (e) { detalhe = e.message; }
   checar('sem Storage API o app carrega mesmo assim', semApi !== null, detalhe);
+  if (!semApi) return;
   let r = await colher(semApi.pedirPersistencia());
   checar('sem Storage API persist devolve false', r === false, String(r));
 
@@ -2306,7 +2312,7 @@ async function testarPersistencia() {
   const naCarga = storageFalso({ persisted: false, persist: true, estimate: {} });
   const c = carregarApp({ storage: naCarga });
   await assentar();
-  checar('a carga nao faz chamada nenhuma ao armazenamento do navegador',
+  checar('a carga nao faz chamada nenhuma a Storage API',
     naCarga.chamadas.length === 0, naCarga.chamadas.join());
 
   naCarga.chamadas.length = 0;
@@ -2400,12 +2406,20 @@ async function testarSaudeDoArmazenamento() {
     /^Sem proteção contra falta de espaço\..*pode apagar/.test(texto), texto);
   checar('nao persistido oferece o botao de proteger',
     a.dom.porId('proteger-dados') !== null);
+  if (a.dom.porId('proteger-dados') === null) return;
   const semProtecao = texto;
 
+  /* Leitor de tela só anuncia o que muda dentro de uma região que já existia:
+     o nó tem que estar lá, vazio, antes do toque, e ser o mesmo depois. */
+  const recusa = a.dom.porId('saude-recusa');
+  checar('a regiao da recusa existe vazia antes do toque',
+    recusa !== null && recusa.getAttribute('role') === 'status'
+    && recusa.textContent === '', recusa && recusa.textContent);
   a.dom.clicar('proteger-dados');
   await assentar();
-  texto = limpo(a.dom.porId('saude-armazenamento').innerHTML);
-  checar('pedido recusado aparece na folha', /não concedeu/.test(texto), texto);
+  checar('pedido recusado aparece na mesma regiao, que o leitor de tela anuncia',
+    recusa !== null && a.dom.porId('saude-recusa') === recusa
+    && /não concedeu/.test(recusa.textContent), recusa && recusa.textContent);
 
   // O navegador concede: a folha passa a mostrar a proteção sem reabrir.
   let concedido = false;
@@ -2418,7 +2432,12 @@ async function testarSaudeDoArmazenamento() {
   await assentar();
   texto = limpo(a.dom.porId('saude-armazenamento').innerHTML);
   checar('pedido concedido atualiza a folha',
-    texto.startsWith('Protegido') && !/não concedeu/.test(texto), texto);
+    texto.startsWith('Protegido')
+    && a.dom.porId('saude-recusa').textContent === '', texto);
+
+  ({ a, texto } = await abrir({ persisted: false }));
+  checar('sem nada lancado a folha nao fala em tamanho',
+    texto.startsWith('Sem proteção') && !/ocupam/.test(texto), texto);
 
   ({ a, texto } = await abrir(null));
   checar('sem Storage API a folha abre sem botao que nao faria nada',
@@ -2459,6 +2478,116 @@ async function testarSaudeDoArmazenamento() {
   checar('resposta atrasada nao toma a folha aberta depois',
     b.dom.porId('folha-form-titulo').textContent === 'Orçamentos do mês',
     b.dom.porId('folha-form-titulo').textContent);
+}
+
+/* Um lançamento pela frase, o mesmo caminho do botão de enviar. */
+function lancarPelaFrase(a, frase = 'gastei 45 no mercado') {
+  a.dom.clicar('fab');
+  a.dom.digitar('entrada', frase);
+  a.dom.porId('form').dispatchEvent('submit');
+}
+
+/* Um aparelho que já tem um lançamento, na data pedida. */
+function aparelhoComDado(data = '2026-03-10') {
+  const guarda = armazenamentoFalso();
+  carregarApp({ hoje: data, armazenamento: guarda }).D.registrar({ tipo: 'gasto',
+    valorCentavos: 4500, categoria: 'mercado', descricao: 'x', data, contaId: null });
+  return guarda;
+}
+
+async function testarAvisoDeArmazenamento() {
+  grupo('barra de aviso');
+  const barra = (a) => a.dom.porId('aviso-armazenamento');
+
+  let a = carregarApp();
+  checar('a barra existe no index.html', barra(a) !== null);
+  if (!barra(a)) return;
+  checar('sem lancamento nenhum a barra nao aparece',
+    barra(a).hidden === true && a.temLancamentos() === false);
+  a.D.criarConta({ nome: 'Nubank', tipo: 'corrente' });
+  a.renderizar();
+  checar('conta cadastrada sem lancamento nao faz a barra aparecer',
+    barra(a).hidden === true);
+  lancarPelaFrase(a);
+  checar('depois do primeiro lancamento a barra aparece',
+    barra(a).hidden === false && a.temLancamentos() === true);
+  a.dom.clicar('menu-btn');
+  a.dom.clicar('apagar-tudo');
+  checar('apagado tudo a barra some de novo', barra(a).hidden === true);
+
+  const texto = a.dom.porId('aviso-armazenamento-texto').textContent.replace(/\s+/g, ' ');
+  checar('a barra nomeia a consequencia, nao o procedimento',
+    /apagar|apagá-los/i.test(texto) && !/^Para instalar/.test(texto), texto);
+
+  a = carregarApp({ hoje: '2026-05-20', armazenamento: aparelhoComDado() });
+  checar('com dado de outro mes a barra aparece num mes vazio', barra(a).hidden === false);
+  a.dom.clicar('mes-ant');
+  checar('e continua ao navegar para outro mes vazio', barra(a).hidden === false);
+
+  a = carregarApp({ armazenamento: aparelhoComDado(), instalado: true });
+  checar('no app instalado a barra nunca aparece',
+    barra(a).hidden === true && a.temLancamentos() === true);
+
+  grupo('a acao da barra');
+  /* Os dados já estão lá na carga, com a barra à vista: nem assim a carga
+     pergunta coisa alguma ao navegador. */
+  let api = storageFalso({ persisted: false, persist: true });
+  a = carregarApp({ armazenamento: aparelhoComDado(), storage: api });
+  await assentar();
+  checar('mostrar a barra nao toca na Storage API',
+    barra(a).hidden === false && api.chamadas.length === 0, api.chamadas.join());
+  a.dom.clicar('aviso-armazenamento-acao');
+  await assentar();
+  const pediu = () => api.chamadas.filter((x) => x === 'persist').length;
+  checar('a acao da barra pede persistencia', pediu() === 1, api.chamadas.join());
+
+  api = storageFalso({ persisted: true, persist: true });
+  a = carregarApp({ armazenamento: aparelhoComDado(), storage: api });
+  a.dom.clicar('aviso-armazenamento-acao');
+  await assentar();
+  checar('e nao repergunta a quem ja tem',
+    api.chamadas.includes('persisted') && pediu() === 0, api.chamadas.join());
+
+  /* No iPhone não há pedido de instalação: a ação mostra o caminho. */
+  a = carregarApp({ armazenamento: aparelhoComDado(), userAgent: 'iPhone' });
+  const como = a.dom.porId('aviso-armazenamento-como');
+  checar('a regiao da instrucao existe vazia antes do toque',
+    como !== null && como.getAttribute('role') === 'status' && como.textContent === '',
+    como && como.textContent);
+  a.dom.clicar('aviso-armazenamento-acao');
+  checar('no iPhone a acao explica o Compartilhar na mesma regiao',
+    a.dom.porId('aviso-armazenamento-como') === como
+    && /Compartilhar.*Tela de Início/.test(como.textContent), como.textContent);
+  checar('e manda exportar antes, porque o app instalado pode comecar vazio',
+    /exporte uma cópia/.test(como.textContent), como.textContent);
+
+  /* No Android o navegador entrega o pedido de instalação. */
+  api = storageFalso({ persisted: false, persist: true });
+  a = carregarApp({ armazenamento: aparelhoComDado(), storage: api });
+  let prompts = 0;
+  a.disparar('beforeinstallprompt', { preventDefault() {},
+    prompt() { prompts++; }, userChoice: Promise.resolve({ outcome: 'dismissed' }) });
+  a.dom.clicar('aviso-armazenamento-acao');
+  // Sem assentar(): o prompt() só vale dentro do próprio toque.
+  checar('com pedido de instalacao a acao chama o prompt dentro do toque',
+    prompts === 1, String(prompts));
+  checar('e nao mostra instrucao junto do prompt',
+    a.dom.porId('aviso-armazenamento-como').textContent === '',
+    a.dom.porId('aviso-armazenamento-como').textContent);
+  await assentar();
+  checar('o mesmo toque pede persistencia', pediu() === 1, api.chamadas.join());
+  checar('usado o pedido, o botao de instalar do topo some',
+    a.dom.porId('instalar').hidden === true);
+  a.dom.clicar('aviso-armazenamento-acao');
+  checar('sem pedido sobrando, o segundo toque mostra o caminho pelo menu',
+    prompts === 1
+    && /menu do navegador/.test(a.dom.porId('aviso-armazenamento-como').textContent),
+    a.dom.porId('aviso-armazenamento-como').textContent);
+
+  // O alert() de iOS saía por um setTimeout; aqui ele roda na hora.
+  a = carregarApp({ userAgent: 'iPhone', temporizador: (fn) => fn() });
+  checar('no iPhone a carga nao abre alert de instalacao',
+    a.avisos.length === 0, a.avisos.join());
 }
 
 async function main() {
@@ -2515,6 +2644,7 @@ async function main() {
   testarContasTortasNaTransferencia();
   await testarPersistencia();
   await testarSaudeDoArmazenamento();
+  await testarAvisoDeArmazenamento();
 
   console.log('\n' + '='.repeat(60));
   if (falhas.length) {

@@ -912,6 +912,38 @@ function testarCromo() {
 
 // ---------------------------------------------------------------------------
 
+function testarBarraDeAviso() {
+  grupo('barra de aviso');
+
+  checar('o alert() de iOS saiu', !/Para instalar no iPhone/.test(app));
+
+  const regraDaBarra = regra('.aviso-botao');
+  checar('a barra tem alvo de toque de 44px',
+    /min-height:\s*44px/.test(regraDaBarra), regraDaBarra || 'sem regra');
+
+  // `display:flex` na barra venceria o atributo hidden, como no #menu.
+  checar('a barra escondida some de verdade',
+    /display:\s*none/.test(regra('.aviso-armazenamento[hidden]')));
+
+  /* Dentro do fluxo do <main>: uma barra fixa ou fora dele taparia ou
+     espremeria o conteúdo. O + mora no <nav>, que é fixo. */
+  const main = html.slice(html.indexOf('<main>'), html.indexOf('</main>'));
+  checar('a barra rola junto com o conteudo',
+    main.includes('id="aviso-armazenamento"')
+    && !/position\s*:/.test(regra('.aviso-armazenamento')));
+
+  checar('a barra usa os tokens de aviso',
+    /var\(--aviso-bg\)/.test(regra('.aviso-armazenamento.alerta'))
+    && /var\(--aviso\)/.test(regra('.aviso-botao')));
+  for (const tema of ['claro', 'escuro']) {
+    const t = lerTokens(css, tema);
+    for (const tinta of ['--tinta', '--aviso']) {
+      const r = razao(t[tinta], t['--aviso-bg']);
+      checar(`${tema}: ${tinta} sobre --aviso-bg tem 4,5:1`, r >= 4.5, r.toFixed(2));
+    }
+  }
+}
+
 function main() {
   console.log('='.repeat(60));
   console.log('  finance-bot · amarração do PWA');
@@ -931,6 +963,7 @@ function main() {
   testarAtributosEscapados();
   testarFolhaConfianca();
   testarCromo();
+  testarBarraDeAviso();
 
   console.log('\n' + '='.repeat(60));
   if (falhas.length) {
