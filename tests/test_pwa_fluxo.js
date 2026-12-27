@@ -2558,9 +2558,11 @@ async function testarAvisoDeArmazenamento() {
   checar('no iPhone a acao explica o Compartilhar na mesma regiao',
     a.dom.porId('aviso-armazenamento-como') === como
     && /Compartilhar.*Tela de Início/.test(como.textContent), como.textContent);
-  /* A Tarefa 3 trocou "exporte uma cópia pelo menu" pelo backup já baixado:
-     mandar fazer à mão o que o app acabou de fazer é instrução errada. */
-  checar('e a copia ja vem baixada, em vez de mandar exportar a mao',
+  /* A Tarefa 3 trocou "exporte uma cópia pelo menu" pelo backup que o próprio
+     toque pede: mandar fazer à mão o primeiro passo que o app acabou de dar é
+     instrução errada. (A saída manual continua na frase, mas como PLANO B,
+     para o caso de o navegador recusar o download.) */
+  checar('e aponta o backup que o app pediu, em vez de so mandar exportar',
     /cópia dos seus dados/.test(como.textContent)
     && !/exporte uma cópia/.test(como.textContent), como.textContent);
 
@@ -2635,8 +2637,31 @@ async function testarTransferenciaGuiada() {
     const mensagem = a.dom.porId('aviso-armazenamento-como').textContent;
     checar('e explica que o aparelho nao leva os dados junto',
       /não leva os dados|nao leva os dados/i.test(mensagem), mensagem);
-    checar('e diz onde usar o arquivo que acabou de baixar',
+    checar('e diz onde usar o arquivo pedido ao navegador',
       /Importar dados/.test(mensagem), mensagem);
+    /* `exportar()` clica num <a download> e o JS não recebe sinal nenhum de
+       volta: o iOS pergunta antes de salvar, e o Chrome com "perguntar onde
+       salvar" abre diálogo cancelável. Quem tocou em "Instalar o app" não
+       esperava arquivo nenhum, e recusar é a reação natural — dar o download
+       por feito deixaria essa pessoa com uma oferta de importar apontando para
+       um arquivo que nunca existiu. */
+    checar('mas nao da o download por feito, que o navegador pode recusar',
+      /Pedi ao navegador/.test(mensagem) && !/Baixei/.test(mensagem), mensagem);
+    checar('e oferece a saida manual se o arquivo nao aparecer',
+      /download/i.test(mensagem) && /Exportar dados/.test(mensagem), mensagem);
+
+    /* O #instalar mora no cabeçalho fixo e a barra no topo do <main>: com a
+       lista rolada, a explicação cairia fora da tela e o prompt nativo cobriria
+       a página. Uma saída manual que ninguém lê não é saída — por isso esta
+       checagem anda junto com as duas de cima. */
+    baixados.length = 0;
+    a = carregarApp({ armazenamento: aparelhoComDado() });
+    const conteudo = a.dom.raiz.querySelector('main');
+    conteudo.scrollTop = 500;
+    armarPedidoDeInstalacao(a);
+    a.dom.clicar('instalar');
+    checar('instalar pelo cabecalho rola ate a explicacao',
+      conteudo.scrollTop === 0, String(conteudo.scrollTop));
     await assentar();
 
     baixados.length = 0;
@@ -2671,7 +2696,7 @@ async function testarTransferenciaGuiada() {
       baixados.length === 1, String(baixados.length));
     checar('e a instrucao do iphone continua aparecendo',
       /Adicionar à Tela de Início/.test(como), como);
-    checar('e a instrucao diz onde usar a copia baixada',
+    checar('e a instrucao diz onde usar a copia pedida',
       /cópia dos seus dados/.test(como) && /Importar dados/.test(como), como);
     await assentar();
 

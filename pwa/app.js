@@ -1169,18 +1169,32 @@ function renderAvisoArmazenamento() {
 }
 
 /* A mesma frase nos dois caminhos de instalação, porque descreve o mesmo
-   arquivo que acabou de cair na pasta de downloads.
+   arquivo que o toque acabou de pedir ao navegador.
 
-   Ela NÃO diz que a instalação aconteceu: no Android a pessoa ainda vai
-   responder ao prompt nativo, e pode recusar. E não diz que o app instalado
-   começa vazio sempre — no Chrome e no Edge do computador ele divide o
-   armazenamento com a aba e começa cheio. Quem começa vazio é o iPhone e o
-   "Adicionar à Dock" do Safari, e é por isso que a frase fala em "há aparelho
-   em que": errar para o lado de exportar é inofensivo, errar para o outro
-   custa o histórico inteiro. */
-const AVISO_DO_BACKUP = 'Baixei uma cópia dos seus dados primeiro: há aparelho '
+   Três coisas que ela de propósito NÃO afirma, porque nenhuma delas é nossa
+   para afirmar:
+
+   - que a instalação aconteceu — no Android a pessoa ainda vai responder ao
+     prompt nativo, e pode recusar;
+   - que o app instalado começa vazio sempre — no Chrome e no Edge do
+     computador ele divide o armazenamento com a aba e começa cheio. Quem
+     começa vazio é o iPhone e o "Adicionar à Dock" do Safari, e é por isso que
+     a frase fala em "há aparelho em que": errar para o lado de exportar é
+     inofensivo, errar para o outro custa o histórico inteiro;
+   - **que o arquivo foi salvo.** `exportar()` clica num `<a download>` e o JS
+     não recebe sinal nenhum de volta: o iOS pergunta antes de salvar, e o
+     Chrome com "perguntar onde salvar cada arquivo" abre um diálogo
+     cancelável. Quem tocou em "Instalar o app" não esperava arquivo nenhum, e
+     recusar é a reação natural. Dizer "baixei" ali mandaria essa pessoa para o
+     iPhone, para a tela de início, para um app vazio e para uma oferta de
+     importar apontando um arquivo que nunca existiu — com o acervo ainda na
+     aba do Safari que ela parou de abrir, que é exatamente o relógio de 7 dias
+     que esta leva existe para vencer. Daí "Pedi ao navegador", e daí a última
+     frase ser um plano B e não um enfeite. */
+const AVISO_DO_BACKUP = 'Pedi ao navegador uma cópia dos seus dados: há aparelho '
   + 'em que o app instalado não leva os dados junto. Se ele abrir vazio, use '
-  + 'Importar dados no menu e escolha esse arquivo.';
+  + 'Importar dados no menu e escolha esse arquivo. Se o download não tiver '
+  + 'aparecido, use Exportar dados no menu antes de instalar.';
 
 /* O toque na barra é também o gesto que pede a persistência: a folha do menu
    quase ninguém abre. O prompt() vem primeiro, sem await antes, porque só vale
@@ -1841,6 +1855,13 @@ async function instalarApp() {
        esconde no app instalado, e no app instalado não há
        `beforeinstallprompt` para o `pedido` acima existir. */
     $('#aviso-armazenamento-como').textContent = AVISO_DO_BACKUP;
+    /* Não estar escondida não é o mesmo que estar na tela. Pelo #instalar, que
+       mora no cabeçalho fixo, a lista pode estar rolada e a barra — que fica no
+       topo do <main> — ter saído por cima; logo em seguida o prompt nativo
+       cobre a página. Quem mais precisa do plano B da frase acima é justamente
+       quem teve o download recusado em silêncio, e essa pessoa não pode ser a
+       que menos o lê. Pela barra isso não custa nada: ela já está à vista. */
+    document.querySelector('main').scrollTop = 0;
   }
   pedido.prompt();
   await pedido.userChoice;

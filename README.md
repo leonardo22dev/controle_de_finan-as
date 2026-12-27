@@ -89,7 +89,7 @@ node tests\test_pwa_fluxo.js   # fluxo real: toque e frase -> lançamento
 node tests\test_icones.js      # moldura dos ícones, traços colados, categoria sem ícone
 ```
 
-São **1982 checagens** no total — 382 em Python, 1600 em JS. Todas rodam offline,
+São **1985 checagens** no total — 382 em Python, 1603 em JS. Todas rodam offline,
 sem chave de API.
 
 `test_pwa_fluxo.js` carrega o `app.js` e o `index.html` **de verdade** num DOM
@@ -404,9 +404,11 @@ de levar os dados para outro aparelho.
 
 Nas duas últimas é o navegador que apaga sozinho, sem ninguém pedir — e são as
 duas que o app trata por conta própria: tocar em instalar com lançamentos na mão
-**baixa o backup antes** e diz onde usá-lo, e o app instalado, se abrir vazio,
-oferece importar na própria tela vazia. A barra de aviso que puxa esse caminho
-só aparece depois do primeiro lançamento — antes disso não há o que perder. O
+**pede o backup ao navegador antes** e diz onde usá-lo (e o que fazer se o
+download não aparecer — o JS não tem como saber se o arquivo foi salvo), e o app
+instalado, se abrir vazio, oferece importar na própria tela vazia. A barra de
+aviso que puxa esse caminho só aparece depois do primeiro lançamento — antes
+disso não há o que perder. O
 *menu → Armazenamento* mostra em qual das duas situações o aparelho está.
 
 ### As duas metades: mesma regra, dados separados
