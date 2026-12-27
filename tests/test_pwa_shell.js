@@ -499,6 +499,212 @@ function testarSemResiduo() {
     ler('dados.js').includes("'financebot.dados.v1'"));
 }
 
+/* ------------------------------------------------- atributo interpolado ---
+ *
+ * GUARDA PERMANENTE de uma classe inteira de defeito, não de um site.
+ *
+ * A classe: um id que o usuário controla (ele vem do acervo, e o saneamento de
+ * dados.js NÃO reescreve id que serve) é interpolado cru dentro de um atributo
+ * HTML; uma aspa nele FECHA o atributo cedo; o `dataset` ou o `value` devolve
+ * só o pedaço antes da aspa; e a ação cai na linha errada — às vezes sem erro
+ * nenhum na tela. Este ramo já consertou isso em `data-id`, `data-fixa`,
+ * `data-cartao`/`data-fatura`, `data-conta` e no `value` do "Pagar com": cinco
+ * sites, o mesmo defeito. Esta guarda existe para não haver um sexto.
+ *
+ * Mesma forma da guarda "nenhum font-size fora da escala": a regra passa a
+ * valer sozinha para o código futuro, em vez de depender de alguém lembrar.
+ *
+ * Atenção: `escapar()` NÃO serve aqui. Ele monta o texto por `textContent` e o
+ * innerHTML resultante deixa a aspa passar inteira — por isso a guarda só
+ * aceita `escaparAtributo()`, e as duas linhas que usam `escapar()` dentro de
+ * atributo precisam de isenção com motivo próprio.
+ */
+
+/* Acha todo `nome="…${…}…"` no fonte e devolve uma entrada por interpolação.
+   Varre à mão em vez de usar regex porque a interpolação pode cair em mais de
+   uma linha (é o caso de `aria-label` em renderCategorias) e porque o valor
+   pode ter texto em volta do `${}` (`id="chip-conta-${…}"`) — foi justamente
+   por isso que uma regex de `atributo="${…}"` inteiro deixou passar o
+   `id="chip-conta-${c.id}"`, que é do mesmo defeito. */
+function interpolacoesEmAtributo(fonte) {
+  const achados = [];
+  // Exige espaço antes do nome: atributo sempre vem depois de espaço ou quebra,
+  // e isso mantém fora um `x="…"` de JavaScript comum.
+  const abre = /\s([A-Za-z_:][A-Za-z0-9_:.-]*)=(["'])/g;
+  let m;
+  while ((m = abre.exec(fonte)) !== null) {
+    const [nome, aspa] = [m[1], m[2]];
+    let i = m.index + m[0].length;
+    const expressoes = [];
+    let fechou = false;
+    while (i < fonte.length) {
+      if (fonte[i] === aspa) { fechou = true; break; }
+      if (fonte[i] === '$' && fonte[i + 1] === '{') {
+        // Conta chaves: `${f({a: 1})}` tem de sair inteiro, não cortado no
+        // primeiro `}`.
+        let nivel = 1;
+        let j = i + 2;
+        while (j < fonte.length && nivel > 0) {
+          if (fonte[j] === '{') nivel++;
+          else if (fonte[j] === '}' && --nivel === 0) break;
+          j++;
+        }
+        expressoes.push(fonte.slice(i + 2, j).replace(/\s+/g, ' ').trim());
+        i = j + 1;
+        continue;
+      }
+      i++;
+    }
+    if (!fechou || !expressoes.length) continue;
+    const antes = fonte.slice(0, m.index + 1);
+    const linha = antes.split('\n').length;
+    /* A função que envolve o site entra na chave da isenção. Sem ela, um motivo
+       escrito para `value="${c}"` de formFixas (categoria, constante) isentaria
+       calado um futuro `value="${c}"` noutra função em que `c` é conta — que é
+       o defeito, não a exceção. app.js declara tudo em coluna zero. */
+    const decls = antes.match(/(?:^|\n)function ([A-Za-z0-9_]+)\(/g) || [];
+    const onde = decls.length
+      ? decls[decls.length - 1].replace(/[\n]?function |\($/g, '') : 'TOPO';
+    for (const expr of expressoes) achados.push({ linha, onde, nome, expr });
+    abre.lastIndex = m.index + m[0].length;
+  }
+  return achados;
+}
+
+/* A chave de uma isenção: função, atributo e expressão. */
+const chaveDe = (a) => `${a.onde}\t${a.nome}\t${a.expr}`;
+
+/* O CORAÇÃO DA GUARDA. Cada isenção carrega o motivo pelo qual aquele valor
+   NÃO PODE conter aspas — não "já conferi", que é um buraco com cara de teste.
+   Chave: `função \t atributo \t expressão`, com os espaços da expressão
+   normalizados. Mexer na expressão, ou mover o site para outra função, tira a
+   isenção de baixo dele e a guarda fica vermelha — que é o desejado: o motivo
+   foi escrito para AQUELE valor naquele lugar. */
+const TABELA_ISENCOES = [
+  ['renderCategorias\taria-label\tescapar(descricao)',
+    'descricao é montada só com `Parser.ROTULOS[s.categoria]` e `Math.round`; '
+    + 'categoria fora de ROTULOS vira o literal "undefined", nunca a chave'],
+  ['renderCategorias\tstyle\ts.total',
+    'inteiro de centavos: sanearLancamentos passa valorCentavos por centavos(), '
+    + 'e soma de inteiros é Number — String(Number) só emite dígitos'],
+  ["renderCategorias\tstyle\tCORES_CAT[s.categoria] || 'var(--s-outros)'",
+    'valor de CORES_CAT, constante do próprio app.js (conferida abaixo)'],
+  ['renderCategorias\ttitle\tescapar(Parser.ROTULOS[s.categoria])',
+    'consulta em ROTULOS SEM cair de volta na chave: categoria desconhecida dá '
+    + '"undefined" (ROTULOS conferida abaixo). Note que `escapar()` sozinho não '
+    + 'protegeria — ele deixa a aspa passar; o que protege é a origem do valor'],
+  ['renderCategorias\ttitle\tpct.toFixed(0)',
+    'toFixed só emite dígito, "-", "." e as palavras NaN/Infinity'],
+  ["renderCategorias\tstyle\tCORES_CAT[l.categoria] || 'var(--s-outros)'",
+    'valor de CORES_CAT, constante do próprio app.js (conferida abaixo)'],
+  ["renderContas\tclass\tehCartao && valor > 0 ? 'devendo' : ''",
+    'ternário entre dois literais do código'],
+  ['renderOrcamento\taria-label\tMath.round(s.fracao * 100)',
+    'Math.round devolve Number; String(Number) não tem aspas'],
+  ['renderOrcamento\tclass\testado',
+    "um de 'estourou'/'alerta'/'ok', literais do ternário três linhas acima"],
+  ['renderOrcamento\tstyle\tpct',
+    'Math.min(s.fracao, 1) * 100 é Number; String(Number) não tem aspas'],
+  ["itemLancamento\tclass\tl.tipo === 'receita' ? 'entra' : ''",
+    'ternário entre dois literais do código'],
+  ['verOrcamento\tclass\tclasse',
+    "um de 'estourou'/'alerta'/'ok', literais do par desestruturado acima"],
+  ['renderGrade\tid\tc',
+    'D.categoriasMaisUsadas devolve PERMUTAÇÃO de ORDEM_PADRAO (ela ordena '
+    + '[...ORDEM_PADRAO]), nunca a categoria do lançamento (conferida abaixo)'],
+  ['renderGrade\tdata-cat\tc',
+    'D.categoriasMaisUsadas devolve PERMUTAÇÃO de ORDEM_PADRAO (ela ordena '
+    + '[...ORDEM_PADRAO]), nunca a categoria do lançamento (conferida abaixo)'],
+  ["renderPassoValor\tclass\tt === 'C' || t === 'apagar' ? 'tecla-aux' : ''",
+    'ternário entre dois literais do código'],
+  ['renderPassoValor\tid\tt',
+    'item de TECLAS, constante do próprio app.js (conferida abaixo)'],
+  ['renderPassoValor\tdata-tecla\tt',
+    'item de TECLAS, constante do próprio app.js (conferida abaixo)'],
+  ["renderPassoValor\taria-label\tt === 'apagar' ? 'Apagar último dígito' : t === 'C' ? 'Limpar' : t",
+    'literais do código ou item de TECLAS (conferida abaixo)'],
+  ["renderPassoValor\tclass\tString(c.id) === String(marcada) ? ' ativo' : ''",
+    'ternário entre dois literais do código'],
+  ['renderPassoValor\taria-pressed\tString(c.id) === String(marcada)',
+    'comparação: o valor é o booleano true ou false, nunca o id'],
+  ['formOrcamento\tdata-cat\tcat',
+    'item de Parser.CATEGORIAS_GASTO, constante do parser (conferida abaixo)'],
+  ['formOrcamento\tvalue\tvalor',
+    '(limiteCentavos / 100).toFixed(2) com a vírgula trocada: toFixed só emite '
+    + 'dígito, "-", "." e NaN/Infinity — e centavos() já garante inteiro ou 0'],
+  ['itemFixa\tdata-fixa\tid',
+    '`id` é `escaparAtributo(r.id)`, feito uma vez no topo de itemFixa'],
+  ['formFixas\tvalue\tc',
+    'item de Parser.CATEGORIAS_GASTO, constante do parser (conferida abaixo)'],
+];
+/* Em array, e só depois em Map: `new Map` com chave repetida deixa a ÚLTIMA
+   calada, e aí dois motivos diferentes ficariam na tabela com um deles morto. */
+const ISENCOES = new Map(TABELA_ISENCOES);
+
+/* Os blocos de constante em que as isenções se apoiam, como texto do fonte.
+   Conferir aqui é o que separa um motivo de uma promessa: se alguém puser uma
+   aspa num rótulo ou numa cor, a guarda avisa em vez de a isenção virar
+   mentira silenciosa. */
+function blocoDaConstante(fonte, nome, fecha) {
+  const i = fonte.search(new RegExp('\\bconst ' + nome + '\\s*=\\s*\\' + (fecha === ']' ? '[' : '{')));
+  if (i < 0) return null;
+  const f = fonte.indexOf(fecha, i);
+  return f < 0 ? null : fonte.slice(i, f + 1);
+}
+
+function testarAtributosEscapados() {
+  grupo('todo id em atributo passa por escaparAtributo');
+
+  const achados = interpolacoesEmAtributo(app);
+
+  /* Sem isto a guarda inteira passaria verde se a varredura quebrasse: zero
+     achado também satisfaz "nenhum cru". app.js tem dezenas de atributos
+     interpolados; abaixo de 35 é varredura quebrada, não código limpo. */
+  checar('a varredura acha os atributos interpolados do app.js',
+    achados.length >= 35, String(achados.length) + ' achados');
+
+  const crus = achados.filter((a) => !a.expr.includes('escaparAtributo(')
+    && !ISENCOES.has(chaveDe(a)));
+  checar('nenhuma interpolação crua em atributo', crus.length === 0,
+    'use escaparAtributo() ou isente com motivo: '
+    + JSON.stringify(crus.map(
+      (a) => `app.js:${a.linha} (${a.onde}) ${a.nome}="\${${a.expr}}"`)));
+
+  /* Isenção que não cobre mais nada é lixo que dá cara de rigor a um teste que
+     não está segurando nada. */
+  const vistas = new Set(achados.map(chaveDe));
+  const sobrando = [...ISENCOES.keys()].filter((k) => !vistas.has(k));
+  checar('nenhuma isenção sobrando na tabela', sobrando.length === 0,
+    'não existe mais no app.js: '
+    + JSON.stringify(sobrando.map((k) => k.replace(/\t/g, ' '))));
+
+  checar('nenhuma chave de isenção repetida',
+    ISENCOES.size === TABELA_ISENCOES.length,
+    `${TABELA_ISENCOES.length} linhas viraram ${ISENCOES.size} chaves`);
+
+  // Isenção sem motivo escrito é exatamente o buraco que a guarda evita.
+  const semMotivo = TABELA_ISENCOES
+    .filter(([, motivo]) => typeof motivo !== 'string' || motivo.trim().length < 20)
+    .map(([k]) => k.replace(/\t/g, ' '));
+  checar('toda isenção tem motivo escrito', semMotivo.length === 0,
+    JSON.stringify(semMotivo));
+
+  // As constantes citadas nos motivos, conferidas de verdade.
+  const parser = ler('parser.js');
+  const dados = ler('dados.js');
+  for (const [rotulo, bloco] of [
+    ['CORES_CAT', blocoDaConstante(app, 'CORES_CAT', '}')],
+    ['TECLAS', blocoDaConstante(app, 'TECLAS', ']')],
+    ['Parser.CATEGORIAS_GASTO', blocoDaConstante(parser, 'CATEGORIAS_GASTO', ']')],
+    ['Parser.ROTULOS', blocoDaConstante(parser, 'ROTULOS', '}')],
+    ['ORDEM_PADRAO', blocoDaConstante(dados, 'ORDEM_PADRAO', ']')],
+  ]) {
+    checar(`${rotulo} não tem aspa dentro (a isenção depende disso)`,
+      bloco !== null && !bloco.includes('"'),
+      bloco === null ? 'não achei a declaração' : bloco.replace(/\s+/g, ' '));
+  }
+}
+
 function testarFolhaConfianca() {
   grupo('folha de lancamento e de formulario');
   const limpo = css.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -718,6 +924,7 @@ function main() {
   testarInicio();
   testarListaDeLancamentos();
   testarSemResiduo();
+  testarAtributosEscapados();
   testarFolhaConfianca();
   testarCromo();
 
