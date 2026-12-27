@@ -144,7 +144,7 @@ function testarMigracaoV3() {
   checar('v1 ganha recorrencias', Array.isArray(D1.estado().recorrencias));
   checar('v1 ganha recorrenciaId', D1.estado().lancamentos[0].recorrenciaId === null);
 
-  // Acervo ja em v3 nao e reescrito.
+  // Acervo ja em v3 e bem formado sai identico.
   const v3 = {
     versao: 3, contas: [], orcamentos: [],
     recorrencias: [{ id: 7, tipo: 'gasto', valorCentavos: 90000,
@@ -766,6 +766,9 @@ function testarMaterializar() {
   j.D.arquivarConta(j.cc);
   checar('conta arquivada ainda materializa',
     j.D.materializarRecorrencias('2026-12-10').length === 1);
+  checar('e continua atribuida a conta arquivada',
+    j.D.estado().lancamentos[0].contaId === j.cc,
+    String(j.D.estado().lancamentos[0].contaId));
 
   // Fixa sem conta nenhuma tambem funciona.
   const k = criarDados(armazenamentoFalso());
@@ -897,17 +900,85 @@ function testarMaterializar() {
   checar('descricao que nao e texto nao derruba a ordenacao',
     numerica.saiu === 'internet,sem descrição', numerica.erro || numerica.saiu);
 
+  /* Nada e apagado: substituir() grava na hora, e o que sumisse aqui nao
+     voltaria nem exportando depois. O que nao da para consertar fica guardado
+     e e pulado na hora de lancar. */
   for (const [rotulo, estrago] of [
     ['valor negativo', { valorCentavos: -1 }],
-    ['valor em texto', { valorCentavos: '9900' }],
+    ['valor que nao e numero', { valorCentavos: 'abc' }],
+    ['valor booleano', { valorCentavos: true }],
     ['sem valor', { valorCentavos: undefined }],
-    ['dia fora do mes', { diaDoMes: 40 }],
+    ['dia zero', { diaDoMes: 0 }],
     ['sem dia', { diaDoMes: undefined }],
   ]) {
     const x = sanear([{ ...boa, id: 1, descricao: 'aluguel', ...estrago }, boa]);
-    checar(`fixa com ${rotulo} e descartada na migracao`,
-      x.fixas.length === 1 && x.saiu === 'internet', x.erro || x.saiu);
+    checar(`fixa com ${rotulo} fica guardada`,
+      x.fixas.length === 2, x.erro || String(x.fixas.length));
+    checar(`fixa com ${rotulo} nao e lancada`, x.saiu === 'internet', x.erro || x.saiu);
   }
+
+  // O que da para consertar sem adivinhar e consertado.
+  const emTexto = sanear([{ ...boa, valorCentavos: '9900', diaDoMes: '12' }]);
+  checar('valor e dia em texto viram numero e lancam',
+    emTexto.saiu === 'internet' && emTexto.fixas[0].valorCentavos === 9900
+      && emTexto.fixas[0].diaDoMes === 12, emTexto.erro || JSON.stringify(emTexto.fixas));
+  const alem = sanear([{ ...boa, diaDoMes: 40 }]);
+  checar('dia alem do mes encaixa em 31',
+    alem.fixas.length === 1 && alem.fixas[0].diaDoMes === 31,
+    alem.erro || JSON.stringify(alem.fixas));
+
+  // Fixa e sempre gasto, venha o que vier no backup.
+  const torta = sanear([{ ...boa, tipo: 'transferencia' }]);
+  checar('tipo do backup e fixado em gasto',
+    torta.fixas.length === 1 && torta.fixas[0].tipo === 'gasto',
+    torta.erro || JSON.stringify(torta.fixas));
+  const naMao = comFixa();
+  naMao.D.recorrencias()[0].tipo = 'transferencia';   // sem passar pela porta
+  naMao.D.materializarRecorrencias('2026-12-05');
+  checar('lancamento de fixa e sempre gasto',
+    naMao.D.estado().lancamentos[0].tipo === 'gasto',
+    naMao.D.estado().lancamentos[0].tipo);
+
+  // Um null em contas nao pode calar todas as fixas.
+  const comNulo = criarDados(armazenamentoFalso());
+  comNulo.substituir(JSON.parse(JSON.stringify({ versao: 3, lancamentos: [],
+    orcamentos: [],
+    contas: [null, { id: 5, nome: 'Nubank', tipo: 'corrente' }],
+    recorrencias: [{ ...boa, id: 1, descricao: 'aluguel', contaId: 5 }, boa] })));
+  const avisar = console.error;
+  console.error = () => {};
+  comNulo.materializarRecorrencias('2026-12-20');
+  console.error = avisar;
+  const contasDosLancados = comNulo.estado().lancamentos.map((x) => x.contaId).join();
+  checar('null em contas nao impede as fixas, com e sem conta',
+    contasDosLancados === '5,', contasDosLancados);
+
+  // Fixa no cartao: cada mes cai na sua fatura (fecha 10, vence 17).
+  const { D: comCartao, cartao } = cenario();
+  comCartao.criarRecorrencia({ valorCentavos: 3990, categoria: 'assinaturas',
+    descricao: 'streaming', diaDoMes: 12, inicioEm: '2026-10-12', contaId: cartao });
+  comCartao.materializarRecorrencias('2026-12-20');
+  const naFatura = comCartao.estado().lancamentos.map((x) => x.faturaEm);
+  checar('fixa no cartao cai na fatura de cada mes',
+    igual(naFatura, ['2026-11-17', '2026-12-17', '2027-01-17']),
+    JSON.stringify(naFatura));
+
+  // `ate` vem do nosso codigo: forma errada e erro de programacao, e grita.
+  for (const ate of [undefined, '2026-12', '20/12/2026', new Date()]) {
+    let recusou = false;
+    try { comFixa().D.materializarRecorrencias(ate); }
+    catch (e) { recusou = /AAAA-MM-DD/.test(e.message); }
+    checar(`ate ${String(ate).slice(0, 15)} e recusado`, recusou);
+  }
+
+  // Fixa lancada sozinha nao pode empurrar para tras o que a pessoa digita.
+  const grade = comFixa({ inicioEm: '2026-10-05' });
+  grade.D.materializarRecorrencias('2026-12-20');
+  grade.D.registrar({ tipo: 'gasto', valorCentavos: 2000, categoria: 'lazer',
+    descricao: 'cinema', data: '2026-12-01' });
+  const ordem = grade.D.categoriasMaisUsadas('2026-01-01', '2026-12-31');
+  checar('conta fixa nao conta na grade de categorias',
+    ordem[0] === 'lazer', ordem.slice(0, 3).join());
 
   const semAtiva = sanear([{ ...boa, ativa: undefined }]);
   checar('fixa sem o campo ativa continua valendo',

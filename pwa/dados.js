@@ -26,6 +26,8 @@
 
   const R = window.Regras;
 
+  const DATA_ISO = /^\d{4}-\d{2}-\d{2}$/;
+
   /* ------------------------------------------------------------- datas --- */
 
   function paraData(iso) {
@@ -51,32 +53,41 @@
         recorrencias: [] };
     }
 
-    /* Backup editado à mão ou truncado traz fixa torta, e uma só bastava para
-       nenhuma sair. Sem valor ou sem dia não há o que lançar nem padrão que
-       sirva: descarta. O resto ganha o mesmo padrão da criação.
+    /* Backup editado à mão ou truncado traz fixa torta. Nenhuma é apagada:
+       substituir() grava na hora e a perda não teria volta. Conserta-se o que
+       dá sem adivinhar; o resto fica guardado e é pulado na hora de lançar.
+       Só sai o que nem objeto é, porque não há o que guardar.
        inicioEm e ultimaCompetencia ficam como vieram: inventar qualquer um dos
        dois lançaria meses que talvez já estejam pagos. */
     function sanearRecorrencias(lista) {
       const texto = (v) => (typeof v === 'string' ? v.trim() : '');
+      const numero = (v) => (typeof v === 'string' && Number.isInteger(Number(v))
+        && Number(v) > 0 ? Number(v) : v);
       return lista
-        .filter((r) => r && typeof r === 'object'
-          && Number.isInteger(r.valorCentavos) && r.valorCentavos > 0
-          && Number.isInteger(r.diaDoMes) && r.diaDoMes >= 1 && r.diaDoMes <= 31)
-        .map((r) => ({
-          ...r,                       // primeiro: registro inteiro sai idêntico
-          tipo: r.tipo || 'gasto',
-          contaId: r.contaId ?? null,
-          fimEm: r.fimEm ?? null,
-          ativa: r.ativa ?? true,     // ausente não é pausada
-          ultimaCompetencia: r.ultimaCompetencia ?? null,
-          categoria: texto(r.categoria) || 'outros',
-          descricao: texto(r.descricao) || 'sem descrição',
-        }));
+        .filter((r) => r && typeof r === 'object' && !Array.isArray(r))
+        .map((r) => {
+          const dia = numero(r.diaDoMes);
+          return {
+            ...r,                     // primeiro: registro inteiro sai idêntico
+            tipo: 'gasto',            // fixa é sempre gasto
+            valorCentavos: numero(r.valorCentavos),
+            // Além do mês encaixa no último dia, como diaValido já faz.
+            diaDoMes: Number.isInteger(dia) && dia > 31 ? 31 : dia,
+            contaId: r.contaId ?? null,
+            fimEm: r.fimEm ?? null,
+            ativa: r.ativa ?? true,   // ausente não é pausada
+            ultimaCompetencia: r.ultimaCompetencia ?? null,
+            categoria: texto(r.categoria) || 'outros',
+            descricao: texto(r.descricao) || 'sem descrição',
+          };
+        });
     }
 
     /* Migração v1/v2 -> v3: a v2 trouxe `contas` e os campos de
        conta/fatura/parcela; a v3, `recorrencias` e `recorrenciaId`. Sem isso,
-       quem já usa o app perderia o histórico ao atualizar. */
+       quem já usa o app perderia o histórico ao atualizar.
+       Um acervo que já é v3 não é remigrado, mas as fixas dele passam pelo
+       saneamento. */
     function migrar(d) {
       if (!d || !Array.isArray(d.lancamentos)) return vazio();
       if (d.versao === VERSAO && Array.isArray(d.contas)
@@ -136,7 +147,7 @@
     function proximoId() {
       const ids = [
         ...dados.lancamentos.map((l) => Number(l.id) || 0),
-        ...dados.contas.map((c) => Number(c.id) || 0),
+        ...dados.contas.map((c) => (c && Number(c.id)) || 0),  // null do backup
         ...dados.recorrencias.map((r) => Number(r.id) || 0),
       ];
       return (ids.length ? Math.max(...ids) : 0) + 1;
@@ -153,7 +164,8 @@
     }
 
     function obterConta(id) {
-      return dados.contas.find((c) => String(c.id) === String(id));
+      // `c &&`: um null vindo de backup não pode derrubar toda busca de conta.
+      return dados.contas.find((c) => c && String(c.id) === String(id));
     }
 
     function criarConta(dados_conta) {
@@ -418,10 +430,12 @@
       const ateAno = Number(ate.slice(0, 4));
       const ateMes = Number(ate.slice(5, 7));
 
-      /* substituir() não valida o que vem do backup. Fixa sem início
-         aproveitável é pulada, sem lançar nem consertar: estourar aqui
-         travaria todas as outras, sem nada visível quebrar. */
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(r.inicioEm)) return;
+      /* substituir() não valida o que vem do backup. Fixa sem início, valor ou
+         dia aproveitáveis é pulada, sem lançar nem consertar. */
+      const { valorCentavos: valor, diaDoMes: dia } = r;
+      if (!DATA_ISO.test(r.inicioEm)
+          || !Number.isInteger(valor) || valor <= 0
+          || !Number.isInteger(dia) || dia < 1 || dia > 31) return;
 
       let ano;
       let mes;
@@ -433,7 +447,7 @@
         mes = Number(r.inicioEm.slice(5, 7));
       }
 
-      let mudouSemGravar = false;
+      const marcaInicial = r.ultimaCompetencia;
       /* Conta que não existe (backup) vira "sem conta": pular mataria a conta
          fixa todo mês, e perder só a atribuição é o mal menor. */
       const contaId = obterConta(r.contaId) ? r.contaId : null;
@@ -456,7 +470,7 @@
         if (vence >= r.inicioEm) {
           try {
             criados.push(...registrar({
-              tipo: r.tipo,
+              tipo: 'gasto',
               valorCentavos: r.valorCentavos,
               categoria: r.categoria,
               descricao: r.descricao,
@@ -468,16 +482,13 @@
             r.ultimaCompetencia = anterior;   // nada foi lançado
             throw e;
           }
-          mudouSemGravar = false;
-        } else {
-          mudouSemGravar = true;
         }
 
         [ano, mes] = R.somarMeses(ano, mes, 1);
       }
 
-      // Só sobra o que salvar quando o mês foi pulado sem lançar nada.
-      if (mudouSemGravar) salvar();
+      // Mês pulado sem lançar também avança a marca, e precisa ser gravado.
+      if (r.ultimaCompetencia !== marcaInicial) salvar();
     }
 
     /* Cria os lançamentos das contas fixas que já venceram até `ate`
@@ -489,6 +500,10 @@
        no mês depois dela, então rodar de novo não acha nada pendente e o
        aluguel não é lançado em dobro. */
     function materializarRecorrencias(ate) {
+      // `ate` vem do nosso código, não de backup: forma errada tem de gritar.
+      if (typeof ate !== 'string' || !DATA_ISO.test(ate)) {
+        throw new Error(`data inválida: ${ate}. Use AAAA-MM-DD`);
+      }
       const criados = [];
 
       for (const r of recorrencias()) {
@@ -636,6 +651,9 @@
       const contagem = new Map();
       for (const l of dados.lancamentos) {
         if (l.tipo !== 'gasto') continue;      // transferência e receita fora
+        // Conta fixa sai sozinha: não é toque, e não pode empurrar para trás
+        // o que a pessoa digita todo dia.
+        if (l.recorrenciaId) continue;
         if (!noIntervalo(l, inicio, fim)) continue;
         contagem.set(l.categoria, (contagem.get(l.categoria) || 0) + 1);
       }
