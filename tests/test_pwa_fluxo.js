@@ -2719,6 +2719,44 @@ function testarTelaVaziaDoAppInstalado() {
     aberturas === 1, String(aberturas));
 }
 
+/* O caminho inteiro, ponta a ponta: o arquivo que o toque em instalar baixou é
+   o mesmo que o app instalado consegue importar. Sem isto cada metade passa
+   sozinha — baixa um arquivo, oferece importar — e o acervo não atravessa, que
+   é a única coisa que esta leva existe para fazer. */
+async function testarOAcervoAtravessa() {
+  grupo('o acervo atravessa de verdade');
+
+  const baixado = await comEspiaoDeDownload(async (baixados) => {
+    const aba = carregarApp({ hoje: '2026-03-10' });
+    lancarPelaFrase(aba);
+    armarPedidoDeInstalacao(aba);
+    aba.dom.clicar('instalar');
+    await assentar();
+    checar('o toque em instalar gerou um arquivo',
+      baixados.length === 1, String(baixados.length));
+    // O Blob de verdade: é o conteúdo que cairia na pasta de downloads.
+    return baixados.length ? baixados[0].text() : '';
+  });
+
+  const app = carregarApp({ hoje: '2026-03-10', instalado: true });
+  const tela = () => limpo(app.dom.porId('recentes-conteudo').innerHTML);
+  checar('o app instalado abre vazio, com a oferta a vista',
+    /Já usava pelo navegador/i.test(tela()), tela());
+
+  // O dedo: toca na oferta, escolhe o arquivo que a instalação baixou.
+  app.dom.clicar('importar-backup');
+  const campo = app.dom.porId('arquivo');
+  campo.files = [{ texto: baixado }];
+  campo.dispatchEvent('change');
+
+  checar('o arquivo baixado na instalacao importa sem reclamar',
+    app.avisos.length === 0, app.avisos.join(' | '));
+  checar('e o lancamento da aba aparece no app instalado',
+    /mercado/.test(tela()) && /45,00/.test(tela()), tela().slice(0, 140));
+  checar('e a oferta de importar sai da tela, porque ja ha o que perder',
+    !/Já usava pelo navegador/i.test(tela()), tela().slice(0, 140));
+}
+
 async function main() {
   // Se uma promessa nunca resolver, o node sai calado; o código já vai 1.
   process.exitCode = 1;
@@ -2776,6 +2814,7 @@ async function main() {
   await testarAvisoDeArmazenamento();
   await testarTransferenciaGuiada();
   testarTelaVaziaDoAppInstalado();
+  await testarOAcervoAtravessa();
 
   console.log('\n' + '='.repeat(60));
   if (falhas.length) {
