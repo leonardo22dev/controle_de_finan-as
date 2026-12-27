@@ -1249,6 +1249,31 @@ function testarFixaInutilizavel() {
   if (comAspas) comAspas.click();
   checar('e a fixa de id com aspas sai num clique',
     a.D.obterRecorrencia('x"y') === undefined);
+
+  /* Duas fixas SEM id, como um backup editado a mao as traz. Sem id proprio as
+     duas respondem ao mesmo String(undefined): itemFixa desenha
+     data-fixa="undefined" nas duas e o toque em remover a "internet" removia o
+     "aluguel". Duas de proposito — com uma so nao ha com quem colidir. */
+  const b = carregarApp({ hoje: '2026-03-15' });
+  const semIdBase = { inicioEm: '2026-03-01', categoria: 'moradia',
+    valorCentavos: 9900, ativa: true };
+  b.D.substituir({ versao: 3, contas: [], orcamentos: [], lancamentos: [],
+    recorrencias: [{ ...semIdBase, descricao: 'aluguel', diaDoMes: 5 },
+      { ...semIdBase, descricao: 'internet', diaDoMes: 12 }] });
+  abrirFixas(b);
+  const marcas = corpoDaFolha(b).querySelectorAll('.btn-remover-fixa')
+    .map((x) => x.dataset.fixa);
+  checar('duas fixas sem id saem com data-fixa diferente',
+    marcas.length === 2 && new Set(marcas).size === 2
+    && !marcas.includes('undefined'), JSON.stringify(marcas));
+  const idInternet = (b.D.recorrencias(true)
+    .find((r) => r.descricao === 'internet') || {}).id;
+  const daInternet = corpoDaFolha(b).querySelectorAll('.btn-remover-fixa')
+    .find((x) => x.dataset.fixa === String(idInternet));
+  if (daInternet) daInternet.click();
+  const sobrou = b.D.recorrencias(true).map((r) => r.descricao).join();
+  checar('remover a internet nao leva o aluguel junto', sobrou === 'aluguel',
+    sobrou);
 }
 
 function testarMaterializarNaAbertura() {

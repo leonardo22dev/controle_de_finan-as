@@ -81,10 +81,21 @@
     /* inicioEm e ultimaCompetencia ficam como vieram: inventar qualquer um dos
        dois lançaria meses que talvez já estejam pagos. */
     function sanearRecorrencias(lista) {
+      /* Mesmo motivo do id do lançamento: o id é a única alça da fixa. Duas sem
+         id respondem ao mesmo String(undefined), então a folha desenha
+         data-fixa="undefined" nas duas e remover uma remove a outra — e o
+         lançamento sai com recorrenciaId null, sem a marca "fixa" e sem ficar
+         fora da grade de categorias. Único dentro da lista basta: toda busca de
+         recorrência é por array. */
+      let proximo = lista.reduce(
+        (max, r) => Math.max(max, (registro(r) && Number(r.id)) || 0), 0,
+      ) + 1;
+
       return lista
         .filter(registro)
         .map((r) => ({
           ...r,                       // primeiro: registro inteiro sai idêntico
+          id: semId(r.id) ? proximo++ : r.id,
           tipo: 'gasto',              // fixa é sempre gasto
           valorCentavos: numero(r.valorCentavos),
           diaDoMes: numero(r.diaDoMes),

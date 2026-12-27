@@ -1177,12 +1177,45 @@ function testarMaterializar() {
       fixas = m.recorrencias(true);
       datas = m.estado().lancamentos.map((x) => x.descricao).join();
     } catch (e) { erro = e.message; }
-    return { erro, fixas, saiu: datas };
+    return { erro, fixas, saiu: datas, m };
   }
 
   const lixo = sanear([null, 7, 'fixa', [], boa]);
   checar('entrada que nao e objeto e descartada',
     lixo.fixas.length === 1 && lixo.saiu === 'internet', lixo.erro || lixo.saiu);
+
+  /* Fixa sem id: o id e a unica alca dela, como no lancamento. Duas sem id
+     respondem ao mesmo String(undefined), entao itemFixa desenha
+     data-fixa="undefined" nas duas e remover a "internet" removeria o
+     "aluguel". DUAS de proposito: com uma so nao ha com quem colidir e o
+     teste passaria com o defeito no lugar. */
+  const semIdFixa = sanear([
+    { ...boa, id: undefined, descricao: 'aluguel', diaDoMes: 5,
+      inicioEm: '2026-12-01' },
+    { ...boa, id: undefined }]);
+  const idsFixas = semIdFixa.fixas.map((r) => r.id);
+  checar('fixa sem id ganha um',
+    idsFixas.length === 2 && idsFixas.every((x) => Number.isInteger(x) && x > 0),
+    JSON.stringify(idsFixas));
+  checar('e duas fixas sem id ganham ids distintos',
+    new Set(idsFixas).size === 2, JSON.stringify(idsFixas));
+  const porIdFixa = idsFixas
+    .map((x) => (semIdFixa.m.obterRecorrencia(x) || {}).descricao);
+  checar('cada fixa responde por si pelo id',
+    porIdFixa.join() === 'aluguel,internet', JSON.stringify(porIdFixa));
+  /* Sem id na fixa, registrar() grava recorrenciaId null: a linha perde a
+     marca "fixa" e a grade de categorias para de pular esses lancamentos. */
+  const origens = semIdFixa.m.estado().lancamentos.map((l) => l.recorrenciaId);
+  checar('e o lancamento dela lembra de qual fixa veio',
+    origens.length === 2 && new Set(origens).size === 2
+    && origens.every((x) => idsFixas.includes(x)), JSON.stringify(origens));
+  const gradeSemId = semIdFixa.m.categoriasMaisUsadas('2026-01-01', '2026-12-31');
+  checar('fixa sem id tambem fica fora da grade de categorias',
+    gradeSemId[0] === 'mercado', gradeSemId.slice(0, 3).join());
+  // Id que serve nunca e trocado: e por ele que a folha das fixas acha a linha.
+  const idFixaTorto = sanear([{ ...boa, id: 'x"y' }]);
+  checar('id de fixa que serve fica como veio',
+    idFixaTorto.fixas[0].id === 'x"y', String(idFixaTorto.fixas[0].id));
 
   const semNome = { ...boa, descricao: undefined, categoria: undefined };
   const gemeas = sanear([{ ...semNome, id: 1 }, { ...semNome, id: 2 }]);
