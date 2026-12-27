@@ -905,7 +905,7 @@ function testarCromoConfianca() {
   const a = carregarApp();
 
   const icos = a.dom.document.querySelectorAll('.ico');
-  checar('ha um lugar de icone por botao do cromo', icos.length === 13, String(icos.length));
+  checar('ha um lugar de icone por botao do cromo', icos.length === 14, String(icos.length));
   const vazios = icos.filter((el) => !el.innerHTML.startsWith('<svg'))
     .map((el) => el.dataset.icone);
   checar('o app desenha todos eles', icos.length > 0 && vazios.length === 0,
@@ -1602,6 +1602,187 @@ function testarIdComAspasNaLinha() {
     String(a.D.estado().lancamentos.length));
 }
 
+function testarTransferencia() {
+  grupo('transferir entre contas');
+
+  // Com menos de duas contas, o botao nao aparece.
+  const vazio = carregarApp();
+  vazio.abrirFolha();
+  checar('sem contas o botao fica escondido',
+    vazio.dom.porId('btn-transferir').hidden === true);
+  vazio.D.criarConta({ nome: 'So uma', tipo: 'corrente' });
+  vazio.fecharFolha();
+  vazio.abrirFolha();
+  checar('com uma conta ainda fica escondido',
+    vazio.dom.porId('btn-transferir').hidden === true);
+
+  const a = carregarApp();
+  const o = a.D.criarConta({ nome: 'Nubank', tipo: 'corrente',
+    saldoInicialCentavos: 100000 });
+  const d = a.D.criarConta({ nome: 'Caixa', tipo: 'poupanca' });
+  a.abrirFolha();
+  checar('com duas contas o botao aparece',
+    a.dom.porId('btn-transferir').hidden === false);
+
+  a.D.arquivarConta(d);
+  a.fecharFolha();
+  a.abrirFolha();
+  checar('arquivada uma das duas, o botao volta a sumir',
+    a.dom.porId('btn-transferir').hidden === true);
+  a.D.estado().contas.find((x) => x.id === d).arquivada = false;
+  a.fecharFolha();
+  a.abrirFolha();
+
+  a.dom.clicar('btn-transferir');
+  checar('a folha do + fecha e o veu continua',
+    a.dom.porId('folha').hidden === true && a.dom.porId('veu').hidden === false);
+  checar('abre a folha de transferencia', a.dom.porId('folha-form').hidden === false);
+  checar('tem origem e destino', a.dom.porId('transf-origem') !== null
+    && a.dom.porId('transf-destino') !== null);
+
+  a.dom.digitar('transf-origem', String(o));
+  a.dom.digitar('transf-destino', String(d));
+  a.dom.digitar('transf-valor', '250,00');
+  a.dom.clicar('transf-confirmar');
+
+  const t = a.D.estado().lancamentos.find((l) => l.tipo === 'transferencia');
+  checar('a transferencia foi criada', t !== undefined);
+  checar('valor em centavos', t && t.valorCentavos === 25000, t && String(t.valorCentavos));
+  checar('origem e destino gravados',
+    t && String(t.contaId) === String(o) && String(t.contaDestinoId) === String(d));
+  checar('os ids vao como estao na conta, nao como texto do select',
+    t && t.contaId === o && t.contaDestinoId === d);
+  checar('a data e a de hoje', t && t.data === a.isoHoje(), t && t.data);
+  checar('saldo da origem caiu', a.D.saldoConta(o) === 75000, String(a.D.saldoConta(o)));
+  checar('saldo do destino subiu', a.D.saldoConta(d) === 25000, String(a.D.saldoConta(d)));
+  checar('a folha fecha', a.dom.porId('folha-form').hidden === true);
+  checar('aparece na lista',
+    limpo(a.dom.porId('recentes-conteudo').innerHTML).toLowerCase().includes('transfer'));
+
+  // Nao polui o resumo: transferencia nao e gasto nem receita.
+  const [i, f] = ['2000-01-01', '2100-01-01'];
+  checar('nao conta como gasto', a.D.total('gasto', i, f) === 0,
+    String(a.D.total('gasto', i, f)));
+  checar('nao conta como receita', a.D.total('receita', i, f) === 0);
+
+  // Mesma conta dos dois lados e recusado, com erro na tela.
+  const b = carregarApp();
+  const b1 = b.D.criarConta({ nome: 'A', tipo: 'corrente' });
+  b.D.criarConta({ nome: 'B', tipo: 'poupanca' });
+  b.abrirFolha();
+  b.dom.clicar('btn-transferir');
+  b.dom.digitar('transf-origem', String(b1));
+  b.dom.digitar('transf-destino', String(b1));
+  b.dom.digitar('transf-valor', '10');
+  b.dom.clicar('transf-confirmar');
+  checar('mesma conta nao transfere',
+    b.D.estado().lancamentos.filter((l) => l.tipo === 'transferencia').length === 0);
+  checar('o erro aparece', b.dom.porId('transf-erro').hidden === false);
+  checar('o erro diz o motivo',
+    /mesma conta/.test(b.dom.porId('transf-erro').textContent),
+    b.dom.porId('transf-erro').textContent);
+
+  // Valor vazio nao transfere. O destino volta a ser outra conta: com a mesma
+  // dos dois lados, a recusa viria por isso e o valor nem seria testado.
+  b.dom.digitar('transf-destino',
+    String(b.D.contas().find((x) => x.id !== b1).id));
+  b.dom.digitar('transf-valor', '');
+  b.dom.clicar('transf-confirmar');
+  checar('valor vazio nao transfere',
+    b.D.estado().lancamentos.filter((l) => l.tipo === 'transferencia').length === 0);
+  checar('o erro do valor e dito em portugues',
+    /maior que zero/.test(b.dom.porId('transf-erro').textContent),
+    b.dom.porId('transf-erro').textContent);
+
+  // O mesmo leitor de valor das outras folhas, com milhar e descricao.
+  b.dom.digitar('transf-valor', '1.000,50');
+  b.dom.digitar('transf-descricao', '  reserva  ');
+  b.dom.clicar('transf-confirmar');
+  const tb = b.D.estado().lancamentos.find((l) => l.tipo === 'transferencia');
+  checar('valor com milhar vira centavos', tb && tb.valorCentavos === 100050,
+    tb && String(tb.valorCentavos));
+  checar('a descricao vai aparada', tb && tb.descricao === 'reserva',
+    tb && tb.descricao);
+
+  // Foco de revisao 5: transferir PARA um cartao nao pode quitar fatura.
+  const c = carregarApp();
+  const ccC = c.D.criarConta({ nome: 'Nubank', tipo: 'corrente',
+    saldoInicialCentavos: 100000 });
+  const ctC = c.D.criarConta({ nome: 'Amex', tipo: 'cartao',
+    diaFechamento: 10, diaVencimento: 17 });
+  c.D.registrar({ tipo: 'gasto', valorCentavos: 20000, categoria: 'compras',
+    descricao: 'tenis', data: '2026-03-05', contaId: ctC });
+  const fatC = c.D.faturasEmAberto(ctC)[0].faturaEm;
+  c.abrirFolha();
+  c.dom.clicar('btn-transferir');
+  const aviso = () => c.dom.porId('transf-aviso');
+  checar('a origem padrao nao e o cartao',
+    c.dom.porId('transf-origem').value === String(ccC));
+  checar('destino cartao ja abre com o aviso',
+    c.dom.porId('transf-destino').value === String(ctC)
+    && aviso() !== null && aviso().hidden === false);
+  c.dom.digitar('transf-destino', String(ccC));
+  checar('destino que nao e cartao esconde o aviso', aviso().hidden === true);
+  c.dom.digitar('transf-origem', String(ccC));
+  c.dom.digitar('transf-destino', String(ctC));
+  checar('voltar ao cartao mostra o aviso', aviso().hidden === false);
+  c.dom.digitar('transf-valor', '200,00');
+  c.dom.clicar('transf-confirmar');
+  checar('a transferencia para o cartao foi criada',
+    c.D.estado().lancamentos.some((l) => l.tipo === 'transferencia'));
+  checar('transferir para cartao NAO quita a fatura',
+    c.D.faturaPaga(ctC, fatC) === false);
+  checar('a fatura continua em aberto',
+    c.D.faturasEmAberto(ctC).some((x) => x.faturaEm === fatC));
+}
+
+function testarContasTortasNaTransferencia() {
+  grupo('transferir com contas tortas do backup');
+
+  /* O caminho e o do importar: o app ja esta aberto quando o backup entra.
+     substituir() grava o null como veio. */
+  const a = carregarApp();
+  a.D.substituir({ versao: 3, lancamentos: [], orcamentos: [], recorrencias: [],
+    contas: [null,
+      { id: 1, nome: 'A', tipo: 'corrente', saldoInicialCentavos: 0 },
+      { id: 2, nome: 'B', tipo: 'poupanca', saldoInicialCentavos: 0 }] });
+  let erro = '';
+  try { a.dom.clicar('fab'); } catch (e) { erro = e.message; }
+  checar('com conta null o + abre sem estourar', erro === ''
+    && a.dom.porId('folha').hidden === false, erro);
+  checar('e a grade e montada',
+    a.dom.porId('grade-categorias').filhos.length === 11);
+  checar('duas contas usaveis: o botao aparece',
+    a.dom.porId('btn-transferir').hidden === false);
+  try { a.dom.clicar('btn-transferir'); } catch (e) { erro = e.message; }
+  checar('e a folha de transferencia abre', erro === ''
+    && a.dom.porId('transf-origem') !== null, erro);
+
+  const b = carregarApp();
+  b.D.substituir({ versao: 3, lancamentos: [], orcamentos: [], recorrencias: [],
+    contas: [null, { id: 1, nome: 'A', tipo: 'corrente' },
+      { nome: 'Sem id', tipo: 'corrente' }] });
+  erro = '';
+  try { b.dom.clicar('fab'); } catch (e) { erro = e.message; }
+  checar('null e conta sem id nao contam como conta usavel', erro === ''
+    && b.dom.porId('btn-transferir').hidden === true, erro);
+
+  // Id com aspas: o atributo nao pode cortar o value da opcao.
+  const c = carregarApp();
+  c.D.substituir({ versao: 3, lancamentos: [], orcamentos: [], recorrencias: [],
+    contas: [
+      { id: 'x"1', nome: 'A', tipo: 'corrente', saldoInicialCentavos: 0 },
+      { id: 'y"2', nome: 'B', tipo: 'poupanca', saldoInicialCentavos: 0 }] });
+  c.abrirFolha();
+  c.dom.clicar('btn-transferir');
+  c.dom.digitar('transf-valor', '10');
+  c.dom.clicar('transf-confirmar');
+  const t = c.D.estado().lancamentos[0];
+  checar('conta de id com aspas transfere',
+    t !== undefined && t.contaId === 'x"1' && t.contaDestinoId === 'y"2',
+    t ? `${t.contaId} ${t.contaDestinoId}` : c.dom.porId('transf-erro').textContent);
+}
+
 // ---------------------------------------------------------------------------
 
 function main() {
@@ -1645,6 +1826,8 @@ function main() {
   testarCategoriasDaFolha();
   testarIdComAspasNaLinha();
   testarContaSemIdNaEdicao();
+  testarTransferencia();
+  testarContasTortasNaTransferencia();
 
   console.log('\n' + '='.repeat(60));
   if (falhas.length) {

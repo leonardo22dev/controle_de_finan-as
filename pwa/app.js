@@ -914,6 +914,9 @@ function abrirFolha() {
   $('#veu').hidden = false;
   renderGrade();
   irParaPasso('grade');
+  // Sem duas contas não há o que transferir, e um botão que só dá erro é pior
+  // que nenhum.
+  $('#btn-transferir').hidden = contasParaTransferir().length < 2;
   // Sem foco automático no campo de texto: o teclado do sistema subiria por
   // cima da grade, que agora é o caminho principal. Quem quer escrever toca
   // no campo.
@@ -1361,6 +1364,76 @@ function confirmarPagamento(cartaoId, faturaEm) {
   renderizar();
 }
 
+/* -------------------------------------------------------- transferência --- */
+
+/* Não usa D.contas(): um null vindo de backup a faz estourar, e isto roda ao
+   abrir a folha do +, o caminho principal do app. Conta sem id também fica
+   fora, porque não há como apontar para ela. O cartão vai para o fim para não
+   ser a origem já marcada. */
+function contasParaTransferir() {
+  return D.estado().contas
+    .filter((c) => c && !c.arquivada && c.id !== null && c.id !== undefined)
+    .sort((a, b) => (a.tipo === 'cartao') - (b.tipo === 'cartao')
+      || String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+}
+
+const destinoEhCartao = (id) => D.obterConta(id)?.tipo === 'cartao';
+
+function formTransferir() {
+  const contas = contasParaTransferir();
+  const opcoes = (marcada) => contas.map((c, i) => `<option value="${
+    escaparAtributo(c.id)}"${i === marcada ? ' selected' : ''}>${
+    escapar(c.nome)}</option>`).join('');
+
+  return `
+    <label class="campo">
+      <span>De</span>
+      <select id="transf-origem">${opcoes(0)}</select>
+    </label>
+    <label class="campo">
+      <span>Para</span>
+      <select id="transf-destino">${opcoes(1)}</select>
+    </label>
+    <p class="form-dica" id="transf-aviso" aria-live="polite"${
+  destinoEhCartao(contas[1]?.id) ? '' : ' hidden'}>Transferir para o cartão não
+      quita a fatura. Para pagar, use o botão Pagar em Faturas em aberto.</p>
+    <label class="campo">
+      <span>Valor</span>
+      <input id="transf-valor" type="text" inputmode="decimal" placeholder="0,00">
+    </label>
+    <label class="campo">
+      <span>Descrição (opcional)</span>
+      <input id="transf-descricao" type="text">
+    </label>
+    <div class="form-erro" id="transf-erro" hidden></div>
+    <button class="btn-principal" id="transf-confirmar" type="button">Transferir</button>`;
+}
+
+function confirmarTransferencia() {
+  const erro = $('#transf-erro');
+  // O select só devolve texto, e o lançamento guarda o id como está na conta.
+  const idDe = (campo) => {
+    const valor = $(campo).value;
+    const conta = D.obterConta(valor);
+    return conta ? conta.id : valor;
+  };
+  try {
+    D.transferir({
+      valorCentavos: lerCentavos($('#transf-valor').value),
+      origemId: idDe('#transf-origem'),
+      destinoId: idDe('#transf-destino'),
+      data: isoHoje(),
+      descricao: $('#transf-descricao').value.trim(),
+    });
+  } catch (e) {
+    erro.textContent = e.message;
+    erro.hidden = false;
+    return;
+  }
+  fecharForm();
+  renderizar();
+}
+
 /* ----------------------------------------------------- corrigir lançamento */
 
 /* O que cada campo da folha mostra. Serve para montá-la e, ao salvar, para
@@ -1550,6 +1623,10 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#fab').addEventListener('click', abrirFolha);
   $('#veu').addEventListener('click', () => { fecharFolha(); fecharForm(); });
   $('#form').addEventListener('submit', (e) => { e.preventDefault(); enviar(); });
+  $('#btn-transferir').addEventListener('click', () => {
+    fecharFolha();
+    abrirForm('Transferir entre contas', formTransferir());
+  });
 
   /* Um ouvinte só para a folha inteira: o passo do valor é remontado a cada
      categoria escolhida, então prender ouvinte em cada tecla vazaria um por
@@ -1615,6 +1692,7 @@ document.addEventListener('DOMContentLoaded', () => {
     else if (e.target.id === 'conta-criar') salvarConta();
     else if (e.target.id === 'orc-salvar') salvarOrcamentos();
     else if (e.target.id === 'fixa-criar') salvarFixa();
+    else if (e.target.id === 'transf-confirmar') confirmarTransferencia();
     else if (e.target.classList.contains('btn-pausar-fixa')) {
       mexerNaFixa(e.target.dataset.fixa, false);
     } else if (e.target.classList.contains('btn-remover-fixa')) {
@@ -1639,6 +1717,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (e.target.id === 'pagar-origem') {
       $('#pagar-saldo').textContent = saldoDaOrigem(Number(e.target.value));
+    }
+    if (e.target.id === 'transf-destino') {
+      $('#transf-aviso').hidden = !destinoEhCartao(e.target.value);
     }
   });
 

@@ -547,6 +547,23 @@ main {
 
 .form-entrada { display: flex; gap: var(--e2); }
 
+.btn-secundario {
+  display: flex; align-items: center; justify-content: center; gap: var(--e2);
+  width: 100%;
+  min-height: 44px;
+  margin-top: var(--e3);
+  padding: 0 var(--e3);
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-pill);
+  background: var(--superficie);
+  color: var(--tinta);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+/* Sem isto o `display: flex` acima venceria o atributo hidden. */
+.btn-secundario[hidden] { display: none; }
+
 #entrada {
   flex: 1; min-width: 0;
   padding: var(--e3) var(--e4);

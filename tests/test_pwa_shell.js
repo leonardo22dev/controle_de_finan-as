@@ -688,6 +688,15 @@ function testarCromo() {
     sem(regra('#menu')).includes('min-width:min(15rem,calc(100vw-1.5rem))'), regra('#menu'));
 
   checar('cache na versão v10 ou acima', /gastos-v([1-9]\d+)'/.test(sw));
+  checar('cache na versão v11 ou acima', /gastos-v(1[1-9]|[2-9]\d)'/.test(sw));
+
+  /* O botão vive no index.html, fora do alcance do teste de classes geradas.
+     E `display` na regra venceria o [hidden]: o botão apareceria sem duas
+     contas. */
+  checar('o botão de transferir tem alvo de toque de 44px',
+    sem(regra('.btn-secundario')).includes('min-height:44px'), regra('.btn-secundario'));
+  checar('o botão de transferir escondido some de verdade',
+    sem(regra('.btn-secundario[hidden]')).includes('display:none'));
 }
 
 // ---------------------------------------------------------------------------

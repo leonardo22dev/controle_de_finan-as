@@ -89,7 +89,7 @@ node tests\test_pwa_fluxo.js   # fluxo real: toque e frase -> lançamento
 node tests\test_icones.js      # moldura dos ícones, traços colados, categoria sem ícone
 ```
 
-São **1357 checagens** no total — 382 em Python, 975 em JS. Todas rodam offline,
+São **1760 checagens** no total — 382 em Python, 1378 em JS. Todas rodam offline,
 sem chave de API.
 
 `test_pwa_fluxo.js` carrega o `app.js` e o `index.html` **de verdade** num DOM
@@ -406,7 +406,7 @@ somem.
 | Grade de categorias com teclado | não | **sim** |
 | Contas fixas (aluguel todo dia 5) | sim | **sim** |
 | Corrigir lançamento (`/corrigir`) | sim | **sim** |
-| Transferência entre contas | sim | só o pagamento de fatura |
+| Transferência entre contas | sim | **sim** |
 | Onde ficam os dados | SQLite no servidor | `localStorage` do aparelho |
 
 Cadastrar a mesma conta fixa no bot **e** no app cria dois aluguéis, um em cada
