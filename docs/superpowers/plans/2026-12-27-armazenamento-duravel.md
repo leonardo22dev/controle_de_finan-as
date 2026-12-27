@@ -157,13 +157,23 @@ Tokens `--aviso` / `--aviso-bg`, modificador `.alerta`. O texto nomeia a
 consequência; o botão leva ao caminho de instalar (o `prompt` no Android, a
 instrução no iPhone). Não empurra o conteúdo de forma a mover o `+`.
 
-- [ ] **Step 5: Chamar `renderAvisoArmazenamento()` de dentro de `renderizar()` e remover o `alert()` de iOS**
+- [ ] **Step 5: A ação da barra também pede `pedirPersistencia()` (Tarefa 1)**
 
-- [ ] **Step 6: Run the full battery**
+É o gesto que a Decisão 1 da spec exige, e é o único momento em que a pessoa já
+tem o que proteger — a folha do menu quase ninguém abre, então sem isto a
+capacidade da Tarefa 1 nunca é exercida. `pedirPersistencia()` já checa
+`persisted()` por dentro, então tocar de novo não repergunta.
+
+Teste: `checar('a acao da barra pede persistencia', pediu === true)` e
+`checar('e nao repergunta a quem ja tem', pediu === false)`.
+
+- [ ] **Step 6: Chamar `renderAvisoArmazenamento()` de dentro de `renderizar()` e remover o `alert()` de iOS**
+
+- [ ] **Step 7: Run the full battery**
 
 Expected: todas verdes
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 8: Commit**
 
 ```bash
 git commit -m "feat(pwa): barra de aviso so quando ha dado a perder"

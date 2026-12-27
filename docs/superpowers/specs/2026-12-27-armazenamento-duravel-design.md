@@ -127,7 +127,10 @@ o passo mais difícil, logo no momento em que ela mais confia no app.
    só existe quando já há o que proteger — e é por isso que o pedido mora lá, e
    não numa folha que quase ninguém abre.
 2. **A barra de aviso só aparece depois do primeiro lançamento**, e só enquanto o
-   app não estiver instalado. O texto nomeia a consequência
+   app não estiver instalado. **A ação da barra é também onde `persist()` é
+   pedido** — é o gesto que a Decisão 1 exige, e é o único momento em que a
+   pessoa já tem o que proteger. Sem isto a capacidade da Decisão 1 existe e
+   nunca é exercida, porque a folha do menu quase ninguém abre. O texto nomeia a consequência
    ("seus dados estão só nesta aba e o navegador pode apagá-los"), não o
    procedimento. Isto atende o anti-objetivo 1.
 3. **A folha nunca diz "garantido" sem qualificar.** *(Acrescentada em
