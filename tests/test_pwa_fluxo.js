@@ -2866,6 +2866,159 @@ async function testarOAcervoAtravessa() {
     !/Já usava pelo navegador/i.test(tela()), tela().slice(0, 140));
 }
 
+/* Duas abas são duas cargas sobre o mesmo armazenamento. O navegador só manda
+   `storage` para a aba que NÃO gravou, então é na parada que se dispara. */
+function testarAbaParada() {
+  grupo('a aba parada se atualiza sozinha');
+  const CHAVE = 'financebot.dados.v1';
+  const duas = () => {
+    const armazenamento = armazenamentoFalso();
+    return { armazenamento,
+      parada: carregarApp({ armazenamento }), outra: carregarApp({ armazenamento }) };
+  };
+  const lancar = (a) => a.D.registrar({ tipo: 'gasto', valorCentavos: 4321,
+    categoria: 'mercado', descricao: 'da outra aba', data: a.isoHoje(), contaId: null });
+  const tela = (a) => limpo(a.dom.porId('recentes-conteudo').innerHTML);
+  const avisar = (chave) => {
+    const d = duas();
+    lancar(d.outra);
+    d.parada.disparar('storage', { key: chave });
+    return tela(d.parada);
+  };
+
+  let t = avisar(CHAVE);
+  checar('a aba parada redesenha quando a outra grava', /43,21/.test(t), t.slice(0, 140));
+  t = avisar('outra.coisa');
+  checar('evento de outra chave é ignorado', !/43,21/.test(t), t.slice(0, 140));
+  t = avisar(null);
+  checar('evento com key nulo redesenha', /43,21/.test(t), t.slice(0, 140));
+
+  const gravacoesNoEvento = (preparar) => {
+    const d = duas();
+    preparar(d);
+    let vezes = 0;
+    const gravar = d.armazenamento.setItem;
+    d.armazenamento.setItem = (k, v) => { vezes++; gravar(k, v); };
+    d.parada.disparar('storage', { key: CHAVE });
+    return vezes;
+  };
+  let vezes = gravacoesNoEvento((d) => lancar(d.outra));
+  checar('o ouvinte não grava nada', vezes === 0, String(vezes));
+  /* Fixa vencida e ainda não lançada: o redesenho comum a materializaria, que
+     é gravação, e o navegador avisaria a outra aba de volta. */
+  vezes = gravacoesNoEvento((d) => d.outra.D.criarRecorrencia({ descricao: 'aluguel',
+    valorCentavos: 900, diaDoMes: 1, inicioEm: '2026-01-01' }));
+  checar('o ouvinte não grava nem com conta fixa por lançar', vezes === 0, String(vezes));
+
+  /* Aba congelada ou restaurada do bfcache não recebe o `storage` que perdeu:
+     aqui ele não é disparado, só a volta. */
+  const voltar = (acordar) => {
+    const d = duas();
+    lancar(d.outra);
+    // Fixa vencida: um redesenho com renderizar() a lançaria, que é gravação.
+    d.outra.D.criarRecorrencia({ descricao: 'aluguel', valorCentavos: 900,
+      diaDoMes: 1, inicioEm: '2026-01-01' });
+    let gravacoes = 0;
+    const gravar = d.armazenamento.setItem;
+    d.armazenamento.setItem = (k, v) => { gravacoes++; gravar(k, v); };
+    acordar(d.parada);
+    return { t: tela(d.parada), gravacoes };
+  };
+  const visibilidade = (escondida) => (a) => {
+    a.dom.document.hidden = escondida;
+    a.dom.raiz.dispatchEvent('visibilitychange');
+  };
+
+  let v = voltar(visibilidade(false));
+  checar('a aba que volta a ficar visível se atualiza', /43,21/.test(v.t), v.t.slice(0, 140));
+  checar('e não grava ao voltar', v.gravacoes === 0, String(v.gravacoes));
+  v = voltar(visibilidade(true));
+  checar('ficar escondida não redesenha', !/43,21/.test(v.t), v.t.slice(0, 140));
+  v = voltar((a) => a.disparar('pageshow', { persisted: true }));
+  checar('a página restaurada do bfcache se atualiza', /43,21/.test(v.t), v.t.slice(0, 140));
+  checar('e não grava ao ser restaurada', v.gravacoes === 0, String(v.gravacoes));
+  // Na carga comum o app acabou de ler: não há o que atualizar.
+  v = voltar((a) => a.disparar('pageshow', { persisted: false }));
+  checar('pageshow sem bfcache é ignorado', !/43,21/.test(v.t), v.t.slice(0, 140));
+
+  /* A folha de edição também é uma foto: o que a pessoa mudou se mede contra o
+     que foi desenhado, não contra o registro que o evento releu. */
+  const e = duas();
+  const conta = e.parada.D.criarConta({ nome: 'Nubank', tipo: 'corrente' });
+  const [id] = e.parada.D.registrar({ tipo: 'gasto', valorCentavos: 1000,
+    categoria: 'mercado', descricao: 'feira', data: e.parada.isoHoje(), contaId: null });
+  e.parada.renderizar();
+  abrirLinha(e.parada, 'feira');
+  e.outra.D.editar(id, { valorCentavos: 7000, categoria: 'lazer',
+    data: '2026-03-09', contaId: conta });
+  e.parada.disparar('storage', { key: CHAVE });
+  e.parada.dom.digitar('edit-descricao', 'feira livre');
+  e.parada.dom.clicar('edit-salvar');
+  e.outra.D.recarregar();
+  const salvo = e.outra.D.obterLancamento(id);
+  const visto = JSON.stringify(salvo);
+  checar('salvar a folha grava o campo que a pessoa mudou',
+    salvo.descricao === 'feira livre', visto);
+  checar('e não desfaz o valor que a outra aba mudou',
+    salvo.valorCentavos === 7000, visto);
+  checar('nem a categoria', salvo.categoria === 'lazer', visto);
+  checar('nem a data', salvo.data === '2026-03-09', visto);
+  checar('nem a conta', salvo.contaId === conta, visto);
+
+  // O inverso cobre a descrição, que acima era o campo mexido.
+  const f = duas();
+  const [outroId] = f.parada.D.registrar({ tipo: 'gasto', valorCentavos: 1000,
+    categoria: 'mercado', descricao: 'feira', data: f.parada.isoHoje(), contaId: null });
+  f.parada.renderizar();
+  abrirLinha(f.parada, 'feira');
+  f.outra.D.editar(outroId, { descricao: 'sacolão' });
+  f.parada.disparar('storage', { key: CHAVE });
+  f.parada.dom.digitar('edit-valor', '25,00');
+  f.parada.dom.clicar('edit-salvar');
+  f.outra.D.recarregar();
+  const outroSalvo = f.outra.D.obterLancamento(outroId);
+  checar('nem a descrição, quando a pessoa mudou só o valor',
+    outroSalvo.descricao === 'sacolão' && outroSalvo.valorCentavos === 2500,
+    JSON.stringify(outroSalvo));
+
+  // O formulário aberto foi desenhado com o acervo de quando abriu.
+  const abrirOrcamentos = (preparar) => {
+    const d = duas();
+    if (preparar) preparar(d.parada);
+    d.parada.dom.clicar('menu-btn');
+    d.parada.dom.clicar('orcamentos');
+    return d;
+  };
+  const campo = (a, cat) => a.dom.document.querySelectorAll('.orc-input')
+    .find((c) => c.dataset.cat === cat);
+  const limite = (a, cat) => {
+    a.D.recarregar();
+    const o = a.D.orcamentos().find((x) => x.categoria === cat);
+    return o ? o.limiteCentavos : null;
+  };
+
+  let d = abrirOrcamentos();
+  d.outra.D.definirOrcamento('mercado', 1000);
+  campo(d.parada, 'lazer').value = '50';
+  d.parada.dom.clicar('orc-salvar');
+  checar('salvar o formulário de orçamentos não apaga o limite que a outra aba definiu',
+    limite(d.outra, 'mercado') === 1000, String(limite(d.outra, 'mercado')));
+  checar('e grava o campo em que a pessoa mexeu',
+    limite(d.outra, 'lazer') === 5000, String(limite(d.outra, 'lazer')));
+
+  d = abrirOrcamentos((a) => a.D.definirOrcamento('mercado', 1000));
+  d.outra.D.definirOrcamento('mercado', 7000);
+  d.parada.dom.clicar('orc-salvar');
+  checar('campo intocado não desfaz o limite que a outra aba mudou',
+    limite(d.outra, 'mercado') === 7000, String(limite(d.outra, 'mercado')));
+
+  d = abrirOrcamentos((a) => a.D.definirOrcamento('mercado', 1000));
+  campo(d.parada, 'mercado').value = '';
+  d.parada.dom.clicar('orc-salvar');
+  checar('campo que a pessoa esvaziou continua apagando o limite',
+    limite(d.outra, 'mercado') === null, String(limite(d.outra, 'mercado')));
+}
+
 async function main() {
   // Se uma promessa nunca resolver, o node sai calado; o código já vai 1.
   process.exitCode = 1;
@@ -2925,6 +3078,7 @@ async function main() {
   await testarDownloadNaoAbortado();
   testarTelaVaziaDoAppInstalado();
   await testarOAcervoAtravessa();
+  testarAbaParada();
 
   console.log('\n' + '='.repeat(60));
   if (falhas.length) {

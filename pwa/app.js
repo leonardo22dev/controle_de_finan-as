@@ -418,6 +418,12 @@ function renderizar() {
   } catch (e) {
     console.error('não consegui lançar as contas fixas agora', e);
   }
+  desenhar();
+}
+
+/* O redesenho sem a escrita, para quem não pode gravar (o ouvinte de
+   `storage`). */
+function desenhar() {
   $('#mes-nome').textContent =
     `${MESES[mesVisivel.mes]} ${mesVisivel.ano !== agora.getFullYear() ? mesVisivel.ano : ''}`.trim();
   $('#mes-prox').disabled = ehMesCorrente();
@@ -1375,6 +1381,7 @@ function formOrcamento() {
       <label class="campo">
         <span>${escapar(Parser.ROTULOS[cat] || cat)}</span>
         <input class="orc-input" data-cat="${cat}" type="text"
+               data-inicial="${escaparAtributo(valor)}"
                inputmode="decimal" placeholder="—" value="${valor}">
       </label>`;
   }
@@ -1383,6 +1390,10 @@ function formOrcamento() {
 
 function salvarOrcamentos() {
   for (const campo of document.querySelectorAll('.orc-input')) {
+    /* Só o que a pessoa mexeu. O formulário mostra o acervo de quando abriu:
+       um campo em branco intocado apagaria o limite que outra aba definiu
+       depois, e um preenchido desfaria a mudança dela. */
+    if (campo.value === campo.dataset.inicial) continue;
     const cat = campo.dataset.cat;
     const centavos = lerCentavos(campo.value);
     if (centavos && centavos > 0) D.definirOrcamento(cat, centavos);
@@ -1697,9 +1708,9 @@ function confirmarTransferencia() {
 
 /* ----------------------------------------------------- corrigir lançamento */
 
-/* O que cada campo da folha mostra. Serve para montá-la e, ao salvar, para
-   saber o que a pessoa mudou: só isso vai ao editar. Reenviar a data ou a
-   conta de sempre recalcularia a fatura com o fechamento de hoje. */
+/* O que cada campo da folha mostra. Vai também no `data-inicial` de cada um,
+   para o salvar saber o que a pessoa mudou: só isso vai ao editar. Reenviar a
+   data ou a conta de sempre recalcularia a fatura com o fechamento de hoje. */
 function camposDaFolha(l) {
   return {
     valor: Number.isInteger(l.valorCentavos)
@@ -1775,26 +1786,31 @@ function camposEditaveis(l) {
     <label class="campo">
       <span>Descrição</span>
       <input id="edit-descricao" type="text" autocomplete="off"
+             data-inicial="${escaparAtributo(atual.descricao)}"
              value="${escaparAtributo(atual.descricao)}">
     </label>
     <label class="campo">
       <span>Categoria</span>
-      <select id="edit-categoria">${categorias
+      <select id="edit-categoria"
+              data-inicial="${escaparAtributo(atual.categoria)}">${categorias
     .map((c) => opcao(c, Parser.ROTULOS[c] || c, atual.categoria)).join('')}</select>
     </label>
     ${trava ? `<p class="form-dica">${trava}</p>` : ''}
     <label class="campo">
       <span>Valor</span>
       <input id="edit-valor" type="text" inputmode="decimal"
+             data-inicial="${escaparAtributo(atual.valor)}"
              value="${escaparAtributo(atual.valor)}"${travado}>
     </label>
     <label class="campo">
       <span>Data</span>
-      <input id="edit-data" type="date" value="${escaparAtributo(atual.data)}"${travado}>
+      <input id="edit-data" type="date" value="${escaparAtributo(atual.data)}"
+             data-inicial="${escaparAtributo(atual.data)}"${travado}>
     </label>
     <label class="campo">
       <span>Conta</span>
-      <select id="edit-conta"${travado}>${opcao('', 'sem conta', atual.conta)}${contas
+      <select id="edit-conta" data-inicial="${escaparAtributo(atual.conta)}"
+              ${travado}>${opcao('', 'sem conta', atual.conta)}${contas
     .map((c) => opcao(c.id, c.nome, atual.conta)).join('')}${sumida}</select>
     </label>
     <div class="form-erro" id="edit-erro" role="alert" hidden></div>
@@ -1814,12 +1830,14 @@ function formEditar(id) {
 function salvarEdicao(id) {
   const erro = $('#edit-erro');
   const falhar = (mensagem) => { erro.textContent = mensagem; erro.hidden = false; };
-  const l = D.obterLancamento(id);
-  if (!l) return falhar('Esse lançamento não existe mais.');
+  if (!D.obterLancamento(id)) return falhar('Esse lançamento não existe mais.');
 
-  const antes = camposDaFolha(l);
+  /* Contra o que foi desenhado, nunca contra o registro de agora: o ouvinte de
+     `storage` o relê com a folha aberta, e o que a outra aba mudou pareceria
+     mudado aqui e voltaria ao valor velho. */
   const campo = (nome) => $(`#edit-${nome}`);
-  const mudou = (nome) => !campo(nome).disabled && campo(nome).value !== antes[nome];
+  const mudou = (nome) => !campo(nome).disabled
+    && campo(nome).value !== campo(nome).dataset.inicial;
 
   // Chave ausente não mexe: só entra o que a pessoa mudou.
   const campos = {};
@@ -1862,6 +1880,28 @@ function trocarTela(qual) {
 }
 
 /* ------------------------------------------------------------------ início */
+
+/* Outra aba gravou (`key` nulo é o armazenamento limpo): a parada relê e
+   redesenha. Nunca grava: um ouvinte que grava fica ecoando entre as abas.
+   A folha de formulário aberta fica como está, para não jogar fora o que a
+   pessoa está digitando. */
+const atualizar = () => {
+  D.recarregar();
+  desenhar();   // não renderizar(): a materialização das fixas grava
+};
+
+window.addEventListener('storage', (e) => {
+  if (e.key !== null && e.key !== D.CHAVE) return;
+  atualizar();
+});
+
+/* Só o `storage` não basta: aba congelada em segundo plano não roda tarefa
+   nenhuma e o evento não é reenviado na volta; a restaurada do bfcache perdeu
+   todos. No celular é o caso comum, então a volta à tela também relê. */
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) atualizar();
+});
+window.addEventListener('pageshow', (e) => { if (e.persisted) atualizar(); });
 
 let promptInstalar = null;
 

@@ -68,10 +68,19 @@
   /* --------------------------------------------------------- a fábrica --- */
 
   function criarDados(armazenamento) {
+    /* A chave já esteve gravada? Chave ausente numa instalação nova é acervo
+       vazio; ausente depois de ter estado lá é alguém que apagou por fora (o
+       WebKit depois de 7 dias, "limpar dados do site"), e aí a memória é a
+       última cópia. O app nunca remove a chave: "Apagar tudo" grava o vazio.
+       Declarada antes de `dados` porque carregar() a marca — abaixo, o acesso
+       estouraria dentro do try dele e o acervo abriria vazio. */
+    let chaveExistia = false;
     let dados = carregar();
     /* Chamado quando o armazenamento recusa a escrita (modo privado, cota
        cheia). A interface liga o aviso aqui; em teste fica em silêncio. */
     const ouvintes = { aoFalharSalvar: null };
+    let profundidade = 0;            // transações abertas (ver comDadosFrescos)
+    let gravacaoPendente = false;    // há mudança que só existe na memória
 
     function vazio() {
       return { versao: VERSAO, lancamentos: [], contas: [], orcamentos: [],
@@ -189,6 +198,13 @@
         }));
     }
 
+    /* O que conta como acervo, num lugar só: migrar() zera o que não passa
+       aqui, e relerOuManter() precisa recusar exatamente o mesmo, senão gravaria
+       o vazio por cima. */
+    function ehAcervo(d) {
+      return !!d && Array.isArray(d.lancamentos);
+    }
+
     /* Migração v1/v2 -> v3: a v2 trouxe `contas` e os campos de
        conta/fatura/parcela; a v3, `recorrencias` e `recorrenciaId`. Sem isso,
        quem já usa o app perderia o histórico ao atualizar.
@@ -196,7 +212,7 @@
        pelo saneamento — e é por isso que os saneadores preenchem os campos da
        v3 (`recorrenciaId` e companhia) em vez de a migração fazê-lo à parte. */
     function migrar(d) {
-      if (!d || !Array.isArray(d.lancamentos)) return vazio();
+      if (!ehAcervo(d)) return vazio();
       if (d.versao === VERSAO && Array.isArray(d.contas)
           && Array.isArray(d.orcamentos) && Array.isArray(d.recorrencias)) {
         // Backup atual também passa pelo saneamento: é o formato que se importa.
@@ -222,6 +238,7 @@
       try {
         const bruto = armazenamento.getItem(CHAVE);
         if (!bruto) return vazio();
+        chaveExistia = true;
         return migrar(JSON.parse(bruto));
       } catch (e) {
         // Dado corrompido não pode impedir o app de abrir.
@@ -233,12 +250,72 @@
     function salvar() {
       try {
         armazenamento.setItem(CHAVE, JSON.stringify(dados));
+        gravacaoPendente = false;
+        chaveExistia = true;
         return true;
       } catch (e) {
+        gravacaoPendente = true;
         // Cota cheia ou modo privado. Avisar é da interface; aqui só não
         // deixamos a exceção subir e derrubar a operação inteira.
         if (ouvintes.aoFalharSalvar) ouvintes.aoFalharSalvar(e);
         return false;
+      }
+    }
+
+    /* O leitor das gravações. Não serve o carregar(): devolver vazio() numa
+       leitura ruim está certo na abertura, mas aqui apagaria o acervo da
+       memória e a gravação seguinte escreveria o vazio por cima dele. Na
+       dúvida, fica o que já temos. */
+    function relerOuManter() {
+      try {
+        const bruto = armazenamento.getItem(CHAVE);
+        /* String vazia conta como ausente, igual no carregar(): não há acervo
+           nela. O que decide é se já houve um. */
+        if (!bruto) return chaveExistia ? dados : vazio();
+        chaveExistia = true;
+        const lido = JSON.parse(bruto);
+        // JSON válido que não é acervo também é ilegível: migrar() o zeraria.
+        if (!ehAcervo(lido)) return dados;
+        return migrar(lido);
+      } catch (e) {
+        console.error('releitura falhou, mantendo o que está na memória', e);
+        return dados;
+      }
+    }
+
+    /* Traz para a memória o que outra aba gravou, sem gravar nada. Com mudança
+       presa na memória (cota cheia, modo privado) não relê: jogaria fora o que
+       a pessoa acabou de lançar. */
+    function recarregar() {
+      // Público: chamado no meio de uma transação, trocaria o `dados` debaixo
+      // de quem está gravando.
+      if (profundidade > 0) return dados;
+      if (!gravacaoPendente) dados = relerOuManter();
+      return dados;
+    }
+
+    /* Toda operação que grava passa por aqui: relê, valida e muda sobre o
+       estado fresco, grava. Sem isso, a aba aberta há mais tempo escreveria o
+       acervo velho por cima do que a outra lançou.
+
+       Reentrante porque uma operação chama outra (pagarFatura usa transferir):
+       reler no meio trocaria o `dados` debaixo de quem está fora. Só a de fora
+       relê e grava. `semMudanca()` poupa a gravação quando nada mudou; vindo de
+       uma aninhada é ignorado, porque quem sabe do todo é a de fora.
+
+       Síncrono de ponta a ponta: um await aqui reabriria a janela. */
+    function comDadosFrescos(fn) {
+      if (profundidade > 0) return fn(() => {});
+
+      recarregar();
+      let mudou = true;
+      profundidade++;
+      try {
+        const resultado = fn(() => { mudou = false; });
+        if (mudou) salvar();
+        return resultado;
+      } finally {
+        profundidade--;
       }
     }
 
@@ -270,53 +347,55 @@
     }
 
     function criarConta(dados_conta) {
-      const nome = (dados_conta.nome || '').trim();
-      const tipo = dados_conta.tipo;
+      return comDadosFrescos(() => {
+        const nome = (dados_conta.nome || '').trim();
+        const tipo = dados_conta.tipo;
 
-      if (!nome) throw new Error('a conta precisa de um nome');
-      if (!TIPOS_CONTA.includes(tipo)) {
-        throw new Error(`tipo de conta inválido: ${tipo}. Use um de ${TIPOS_CONTA.join(', ')}`);
-      }
-      if (dados.contas.some((c) => c.nome.toLowerCase() === nome.toLowerCase())) {
-        throw new Error(`já existe uma conta chamada ${nome}`);
-      }
-
-      const fechamento = dados_conta.diaFechamento ?? null;
-      const vencimento = dados_conta.diaVencimento ?? null;
-
-      for (const [rotulo, dia] of [['fechamento', fechamento], ['vencimento', vencimento]]) {
-        if (dia !== null && (!Number.isInteger(dia) || dia < 1 || dia > 31)) {
-          throw new Error(`dia de ${rotulo} precisa ser um número de 1 a 31`);
+        if (!nome) throw new Error('a conta precisa de um nome');
+        if (!TIPOS_CONTA.includes(tipo)) {
+          throw new Error(`tipo de conta inválido: ${tipo}. Use um de ${TIPOS_CONTA.join(', ')}`);
         }
-      }
-      // Cartão sem fechamento e vencimento não tem como saber em que fatura a
-      // compra cai — e esse é o único motivo de existir o tipo "cartao".
-      if (tipo === 'cartao' && (fechamento === null || vencimento === null)) {
-        throw new Error('cartão de crédito exige dia de fechamento e de vencimento');
-      }
+        if (dados.contas.some((c) => c.nome.toLowerCase() === nome.toLowerCase())) {
+          throw new Error(`já existe uma conta chamada ${nome}`);
+        }
 
-      const conta = {
-        id: proximoId(),
-        nome,
-        tipo,
-        saldoInicialCentavos: Number(dados_conta.saldoInicialCentavos) || 0,
-        diaFechamento: fechamento,
-        diaVencimento: vencimento,
-        limiteCentavos: dados_conta.limiteCentavos ?? null,
-        arquivada: false,
-        criadoEm: new Date().toISOString(),
-      };
-      dados.contas.push(conta);
-      salvar();
-      return conta.id;
+        const fechamento = dados_conta.diaFechamento ?? null;
+        const vencimento = dados_conta.diaVencimento ?? null;
+
+        for (const [rotulo, dia] of [['fechamento', fechamento], ['vencimento', vencimento]]) {
+          if (dia !== null && (!Number.isInteger(dia) || dia < 1 || dia > 31)) {
+            throw new Error(`dia de ${rotulo} precisa ser um número de 1 a 31`);
+          }
+        }
+        // Cartão sem fechamento e vencimento não tem como saber em que fatura a
+        // compra cai — e esse é o único motivo de existir o tipo "cartao".
+        if (tipo === 'cartao' && (fechamento === null || vencimento === null)) {
+          throw new Error('cartão de crédito exige dia de fechamento e de vencimento');
+        }
+
+        const conta = {
+          id: proximoId(),
+          nome,
+          tipo,
+          saldoInicialCentavos: Number(dados_conta.saldoInicialCentavos) || 0,
+          diaFechamento: fechamento,
+          diaVencimento: vencimento,
+          limiteCentavos: dados_conta.limiteCentavos ?? null,
+          arquivada: false,
+          criadoEm: new Date().toISOString(),
+        };
+        dados.contas.push(conta);
+        return conta.id;
+      });
     }
 
     function arquivarConta(id) {
-      const c = obterConta(id);
-      if (!c) return false;
-      c.arquivada = true;
-      salvar();
-      return true;
+      return comDadosFrescos((semMudanca) => {
+        const c = obterConta(id);
+        if (!c) { semMudanca(); return false; }
+        c.arquivada = true;
+        return true;
+      });
     }
 
     /* Traduz a dica do interpretador ('cartao', 'dinheiro', 'Nubank') num id.
@@ -345,55 +424,56 @@
        Em cartão, cada parcela cai na fatura do seu mês e a competência anda
        junto: sem isso, R$ 2.400 em 12x apareceria inteiro no mês da compra. */
     function registrar(entrada) {
-      const valor = Number(entrada.valorCentavos);
-      if (!Number.isInteger(valor) || valor <= 0) {
-        throw new Error('o valor precisa ser um inteiro de centavos maior que zero');
-      }
+      return comDadosFrescos(() => {
+        const valor = Number(entrada.valorCentavos);
+        if (!Number.isInteger(valor) || valor <= 0) {
+          throw new Error('o valor precisa ser um inteiro de centavos maior que zero');
+        }
 
-      const parcelas = Math.max(1, Number(entrada.parcelas) || 1);
-      const contaId = entrada.contaId ?? null;
-      const conta = contaId === null ? null : obterConta(contaId);
-      if (contaId !== null && !conta) {
-        throw new Error(`conta ${contaId} não existe`);
-      }
+        const parcelas = Math.max(1, Number(entrada.parcelas) || 1);
+        const contaId = entrada.contaId ?? null;
+        const conta = contaId === null ? null : obterConta(contaId);
+        if (contaId !== null && !conta) {
+          throw new Error(`conta ${contaId} não existe`);
+        }
 
-      const ehCartao = !!conta && conta.tipo === 'cartao';
-      const valores = R.dividirParcelas(valor, parcelas);
-      const grupo = parcelas > 1
-        ? `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
-        : null;
-
-      const base = paraData(entrada.data);
-      const ids = [];
-
-      for (let i = 0; i < valores.length; i++) {
-        const competencia = R.somarMesesData(base, i);
-        const faturaEm = ehCartao
-          ? paraIso(R.vencimentoDaFatura(competencia, conta.diaFechamento, conta.diaVencimento))
+        const ehCartao = !!conta && conta.tipo === 'cartao';
+        const valores = R.dividirParcelas(valor, parcelas);
+        const grupo = parcelas > 1
+          ? `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
           : null;
 
-        const l = {
-          id: proximoId() + i,     // +i: proximoId() só reconta após o push
-          tipo: entrada.tipo,
-          valorCentavos: valores[i],
-          categoria: entrada.categoria || 'outros',
-          descricao: (entrada.descricao || '').trim() || 'sem descrição',
-          data: paraIso(competencia),
-          contaId,
-          contaDestinoId: null,
-          faturaEm,
-          parcelaGrupo: grupo,
-          parcelaNum: parcelas > 1 ? i + 1 : null,
-          parcelaTotal: parcelas > 1 ? parcelas : null,
-          recorrenciaId: entrada.recorrenciaId ?? null,
-          criadoEm: new Date().toISOString(),
-        };
-        dados.lancamentos.push(l);
-        ids.push(l.id);
-      }
+        const base = paraData(entrada.data);
+        const ids = [];
 
-      salvar();
-      return ids;
+        for (let i = 0; i < valores.length; i++) {
+          const competencia = R.somarMesesData(base, i);
+          const faturaEm = ehCartao
+            ? paraIso(R.vencimentoDaFatura(competencia, conta.diaFechamento, conta.diaVencimento))
+            : null;
+
+          const l = {
+            id: proximoId() + i,     // +i: proximoId() só reconta após o push
+            tipo: entrada.tipo,
+            valorCentavos: valores[i],
+            categoria: entrada.categoria || 'outros',
+            descricao: (entrada.descricao || '').trim() || 'sem descrição',
+            data: paraIso(competencia),
+            contaId,
+            contaDestinoId: null,
+            faturaEm,
+            parcelaGrupo: grupo,
+            parcelaNum: parcelas > 1 ? i + 1 : null,
+            parcelaTotal: parcelas > 1 ? parcelas : null,
+            recorrenciaId: entrada.recorrenciaId ?? null,
+            criadoEm: new Date().toISOString(),
+          };
+          dados.lancamentos.push(l);
+          ids.push(l.id);
+        }
+
+        return ids;
+      });
     }
 
     /* Move dinheiro entre contas. Uma linha só, com origem e destino — não duas
@@ -401,61 +481,66 @@
        Transferência não é gasto nem receita, e todo relatório filtra por tipo,
        então ela nunca polui o resumo por categoria nem o orçamento. */
     function transferir(entrada) {
-      const valor = Number(entrada.valorCentavos);
-      if (!Number.isInteger(valor) || valor <= 0) {
-        throw new Error('o valor da transferência precisa ser maior que zero');
-      }
-      if (String(entrada.origemId) === String(entrada.destinoId)) {
-        throw new Error('origem e destino não podem ser a mesma conta');
-      }
-      for (const id of [entrada.origemId, entrada.destinoId]) {
-        if (!obterConta(id)) throw new Error(`conta ${id} não existe`);
-      }
+      return comDadosFrescos(() => {
+        const valor = Number(entrada.valorCentavos);
+        if (!Number.isInteger(valor) || valor <= 0) {
+          throw new Error('o valor da transferência precisa ser maior que zero');
+        }
+        if (String(entrada.origemId) === String(entrada.destinoId)) {
+          throw new Error('origem e destino não podem ser a mesma conta');
+        }
+        for (const id of [entrada.origemId, entrada.destinoId]) {
+          if (!obterConta(id)) throw new Error(`conta ${id} não existe`);
+        }
 
-      const l = {
-        id: proximoId(),
-        tipo: 'transferencia',
-        valorCentavos: valor,
-        categoria: 'transferencia',
-        descricao: entrada.descricao || 'transferência',
-        data: entrada.data,
-        contaId: entrada.origemId,
-        contaDestinoId: entrada.destinoId,
-        faturaEm: entrada.faturaEm ?? null,
-        parcelaGrupo: null,
-        parcelaNum: null,
-        parcelaTotal: null,
-        recorrenciaId: null,
-        criadoEm: new Date().toISOString(),
-      };
-      dados.lancamentos.push(l);
-      salvar();
-      return l.id;
+        const l = {
+          id: proximoId(),
+          tipo: 'transferencia',
+          valorCentavos: valor,
+          categoria: 'transferencia',
+          descricao: entrada.descricao || 'transferência',
+          data: entrada.data,
+          contaId: entrada.origemId,
+          contaDestinoId: entrada.destinoId,
+          faturaEm: entrada.faturaEm ?? null,
+          parcelaGrupo: null,
+          parcelaNum: null,
+          parcelaTotal: null,
+          recorrenciaId: null,
+          criadoEm: new Date().toISOString(),
+        };
+        dados.lancamentos.push(l);
+        return l.id;
+      });
     }
 
     function apagarId(id) {
-      const i = dados.lancamentos.findIndex((l) => String(l.id) === String(id));
-      if (i < 0) return null;
-      const [removido] = dados.lancamentos.splice(i, 1);
-      salvar();
-      return removido;
+      return comDadosFrescos((semMudanca) => {
+        const i = dados.lancamentos.findIndex((l) => String(l.id) === String(id));
+        if (i < 0) { semMudanca(); return null; }
+        const [removido] = dados.lancamentos.splice(i, 1);
+        return removido;
+      });
     }
 
     function apagarUltimo() {
-      const l = dados.lancamentos.pop();
-      if (!l) return null;
-      salvar();
-      return l;
+      return comDadosFrescos((semMudanca) => {
+        const l = dados.lancamentos.pop();
+        if (!l) { semMudanca(); return null; }
+        return l;
+      });
     }
 
     /* Apagar uma parcela de doze deixaria onze órfãs e um total errado nos
        meses seguintes — por isso o grupo sai junto. */
     function apagarGrupo(grupo) {
-      const antes = dados.lancamentos.length;
-      dados.lancamentos = dados.lancamentos.filter((l) => l.parcelaGrupo !== grupo);
-      const saíram = antes - dados.lancamentos.length;
-      if (saíram) salvar();
-      return saíram;
+      return comDadosFrescos((semMudanca) => {
+        const antes = dados.lancamentos.length;
+        dados.lancamentos = dados.lancamentos.filter((l) => l.parcelaGrupo !== grupo);
+        const saíram = antes - dados.lancamentos.length;
+        if (!saíram) semMudanca();
+        return saíram;
+      });
     }
 
     /* Corrige um lançamento. Chave ausente não mexe; presente com null limpa
@@ -463,72 +548,73 @@
        estado que a pessoa pode escolher). Tudo é conferido antes da primeira
        escrita, para uma recusa não deixar metade dos campos gravados. */
     function editar(id, campos) {
-      const l = obterLancamento(id);
-      if (!l) throw new Error(`lançamento ${id} não existe`);
+      return comDadosFrescos(() => {
+        const l = obterLancamento(id);
+        if (!l) throw new Error(`lançamento ${id} não existe`);
 
-      /* O pagamento de fatura é achado por faturaEm, e a origem dele não é
-         cartão: recalcular zeraria o campo e a fatura voltaria a ficar aberta. */
-      if (l.tipo === 'transferencia') {
-        throw new Error('transferência não pode ser editada: apague e lance de novo');
-      }
-      // Mexer numa parcela só faria a soma do grupo divergir do total comprado.
-      const mexeNaFatura = 'valorCentavos' in campos || 'data' in campos
-        || 'contaId' in campos;
-      if (l.parcelaGrupo && mexeNaFatura) {
-        throw new Error('numa parcela só dá para mudar descrição e categoria');
-      }
-      /* faturaPaga() não olha o valor: mudar uma compra já quitada deixaria a
-         fatura "paga" com outro total. O `l.faturaEm` é necessário porque
-         transferência comum também tem faturaEm null. */
-      if (l.tipo === 'gasto' && l.faturaEm && faturaPaga(l.contaId, l.faturaEm)
-          && mexeNaFatura) {
-        throw new Error('a fatura já foi paga: só dá para mudar descrição e categoria');
-      }
+        /* O pagamento de fatura é achado por faturaEm, e a origem dele não é
+           cartão: recalcular zeraria o campo e a fatura voltaria a ficar aberta. */
+        if (l.tipo === 'transferencia') {
+          throw new Error('transferência não pode ser editada: apague e lance de novo');
+        }
+        // Mexer numa parcela só faria a soma do grupo divergir do total comprado.
+        const mexeNaFatura = 'valorCentavos' in campos || 'data' in campos
+          || 'contaId' in campos;
+        if (l.parcelaGrupo && mexeNaFatura) {
+          throw new Error('numa parcela só dá para mudar descrição e categoria');
+        }
+        /* faturaPaga() não olha o valor: mudar uma compra já quitada deixaria a
+           fatura "paga" com outro total. O `l.faturaEm` é necessário porque
+           transferência comum também tem faturaEm null. */
+        if (l.tipo === 'gasto' && l.faturaEm && faturaPaga(l.contaId, l.faturaEm)
+            && mexeNaFatura) {
+          throw new Error('a fatura já foi paga: só dá para mudar descrição e categoria');
+        }
 
-      const novos = {};
-      if ('valorCentavos' in campos) {
-        const valor = campos.valorCentavos;
-        if (!Number.isInteger(valor) || valor <= 0) {
-          throw new Error('o valor precisa ser um inteiro de centavos maior que zero');
+        const novos = {};
+        if ('valorCentavos' in campos) {
+          const valor = campos.valorCentavos;
+          if (!Number.isInteger(valor) || valor <= 0) {
+            throw new Error('o valor precisa ser um inteiro de centavos maior que zero');
+          }
+          novos.valorCentavos = valor;
         }
-        novos.valorCentavos = valor;
-      }
-      if ('categoria' in campos) novos.categoria = campos.categoria || 'outros';
-      if ('descricao' in campos) {
-        novos.descricao = (campos.descricao || '').trim() || 'sem descrição';
-      }
-      // Lançamento sem data não existe: aqui null não tem o que limpar.
-      if ('data' in campos) {
-        if (typeof campos.data !== 'string' || !DATA_ISO.test(campos.data)) {
-          throw new Error(`data inválida: ${campos.data}. Use AAAA-MM-DD`);
+        if ('categoria' in campos) novos.categoria = campos.categoria || 'outros';
+        if ('descricao' in campos) {
+          novos.descricao = (campos.descricao || '').trim() || 'sem descrição';
         }
-        novos.data = campos.data;
-      }
-      if ('contaId' in campos) {
-        if (campos.contaId !== null && !obterConta(campos.contaId)) {
-          throw new Error(`conta ${campos.contaId} não existe`);
+        // Lançamento sem data não existe: aqui null não tem o que limpar.
+        if ('data' in campos) {
+          if (typeof campos.data !== 'string' || !DATA_ISO.test(campos.data)) {
+            throw new Error(`data inválida: ${campos.data}. Use AAAA-MM-DD`);
+          }
+          novos.data = campos.data;
         }
-        novos.contaId = campos.contaId;
-      }
+        if ('contaId' in campos) {
+          if (campos.contaId !== null && !obterConta(campos.contaId)) {
+            throw new Error(`conta ${campos.contaId} não existe`);
+          }
+          novos.contaId = campos.contaId;
+        }
 
-      // Data ou conta novas podem mudar a compra de fatura, ou tirá-la de todas.
-      if ('data' in campos || 'contaId' in campos) {
-        const conta = obterConta('contaId' in novos ? novos.contaId : l.contaId);
-        novos.faturaEm = conta && conta.tipo === 'cartao'
-          ? paraIso(R.vencimentoDaFatura(
-            paraData('data' in novos ? novos.data : l.data),
-            conta.diaFechamento, conta.diaVencimento))
-          : null;
-        // Nem entrar: a compra ficaria dada como paga sem o dinheiro ter saído.
-        if (l.tipo === 'gasto' && novos.faturaEm
-            && faturaPaga(conta.id, novos.faturaEm)) {
-          throw new Error(`a fatura de ${novos.faturaEm} já foi paga`);
+        // Data ou conta novas podem mudar a compra de fatura, ou tirá-la de todas.
+        if ('data' in campos || 'contaId' in campos) {
+          const conta = obterConta('contaId' in novos ? novos.contaId : l.contaId);
+          novos.faturaEm = conta && conta.tipo === 'cartao'
+            ? paraIso(R.vencimentoDaFatura(
+              paraData('data' in novos ? novos.data : l.data),
+              conta.diaFechamento, conta.diaVencimento))
+            : null;
+          // Nem entrar: a compra ficaria dada como paga sem o dinheiro ter saído.
+          if (l.tipo === 'gasto' && novos.faturaEm
+              && faturaPaga(conta.id, novos.faturaEm)) {
+            throw new Error(`a fatura de ${novos.faturaEm} já foi paga`);
+          }
         }
-      }
 
-      Object.assign(l, novos);
-      salvar();
-      return l;
+        Object.assign(l, novos);
+        return l;
+      });
     }
 
     /* ------------------------------------------------ contas fixas --- */
@@ -547,56 +633,59 @@
     }
 
     function criarRecorrencia(entrada) {
-      // Sem Number(): '100' viraria valor válido sem ninguém perceber.
-      const valor = entrada.valorCentavos;
-      if (!Number.isInteger(valor) || valor <= 0) {
-        throw new Error('o valor precisa ser um inteiro de centavos maior que zero');
-      }
-      const dia = entrada.diaDoMes;
-      if (!Number.isInteger(dia) || dia < 1 || dia > 31) {
-        throw new Error('o dia do mês precisa ser um número de 1 a 31');
-      }
-      const contaId = entrada.contaId ?? null;
-      if (contaId !== null && !obterConta(contaId)) {
-        throw new Error(`conta ${contaId} não existe`);
-      }
+      return comDadosFrescos(() => {
+        // Sem Number(): '100' viraria valor válido sem ninguém perceber.
+        const valor = entrada.valorCentavos;
+        if (!Number.isInteger(valor) || valor <= 0) {
+          throw new Error('o valor precisa ser um inteiro de centavos maior que zero');
+        }
+        const dia = entrada.diaDoMes;
+        if (!Number.isInteger(dia) || dia < 1 || dia > 31) {
+          throw new Error('o dia do mês precisa ser um número de 1 a 31');
+        }
+        const contaId = entrada.contaId ?? null;
+        if (contaId !== null && !obterConta(contaId)) {
+          throw new Error(`conta ${contaId} não existe`);
+        }
 
-      const r = {
-        id: proximoId(),
-        tipo: 'gasto',
-        valorCentavos: valor,
-        categoria: entrada.categoria || 'outros',
-        descricao: (entrada.descricao || '').trim() || 'sem descrição',
-        contaId,
-        diaDoMes: dia,
-        inicioEm: entrada.inicioEm,
-        fimEm: entrada.fimEm ?? null,
-        ativa: true,
-        // Quem cria pode informar que o mês corrente já foi lançado à mão.
-        ultimaCompetencia: entrada.ultimaCompetencia ?? null,
-        criadoEm: new Date().toISOString(),
-      };
-      dados.recorrencias.push(r);
-      salvar();
-      return r.id;
+        const r = {
+          id: proximoId(),
+          tipo: 'gasto',
+          valorCentavos: valor,
+          categoria: entrada.categoria || 'outros',
+          descricao: (entrada.descricao || '').trim() || 'sem descrição',
+          contaId,
+          diaDoMes: dia,
+          inicioEm: entrada.inicioEm,
+          fimEm: entrada.fimEm ?? null,
+          ativa: true,
+          // Quem cria pode informar que o mês corrente já foi lançado à mão.
+          ultimaCompetencia: entrada.ultimaCompetencia ?? null,
+          criadoEm: new Date().toISOString(),
+        };
+        dados.recorrencias.push(r);
+        return r.id;
+      });
     }
 
     /* Com `ativa` verdadeiro, retoma: pausa que não se desfaz seria remoção. */
     function pausarRecorrencia(id, ativa = false) {
-      const r = obterRecorrencia(id);
-      if (!r) return false;
-      r.ativa = ativa;
-      salvar();
-      return true;
+      return comDadosFrescos((semMudanca) => {
+        const r = obterRecorrencia(id);
+        if (!r) { semMudanca(); return false; }
+        r.ativa = ativa;
+        return true;
+      });
     }
 
     /* Os lançamentos já gerados ficam: o dinheiro saiu de verdade. */
     function removerRecorrencia(id) {
-      const i = dados.recorrencias.findIndex((r) => String(r.id) === String(id));
-      if (i < 0) return false;
-      dados.recorrencias.splice(i, 1);
-      salvar();
-      return true;
+      return comDadosFrescos((semMudanca) => {
+        const i = dados.recorrencias.findIndex((r) => String(r.id) === String(id));
+        if (i < 0) { semMudanca(); return false; }
+        dados.recorrencias.splice(i, 1);
+        return true;
+      });
     }
 
     /* Lança o que uma fixa tem de pendente, acumulando os ids em `criados`. */
@@ -621,7 +710,6 @@
         mes = Number(r.inicioEm.slice(5, 7));
       }
 
-      const marcaInicial = r.ultimaCompetencia;
       /* Conta que não existe (backup) vira "sem conta": pular mataria a conta
          fixa todo mês, e perder só a atribuição é o mal menor. */
       const conta = obterConta(r.contaId);
@@ -648,10 +736,10 @@
         // Passou da data de término: a recorrência acabou.
         if (r.fimEm && vence > r.fimEm) break;
 
-        /* A competência é anotada ANTES de registrar, que já salva: assim
-           lançamento e anotação vão na mesma escrita. Salvos em separado,
-           uma recusa do armazenamento entre os dois (cota cheia) deixaria o
-           aluguel gravado sem a anotação, e ele sairia de novo. */
+        /* A competência é anotada junto com o lançamento, na mesma transação:
+           os dois vão na mesma escrita. Salvos em separado, uma recusa do
+           armazenamento entre os dois (cota cheia) deixaria o aluguel gravado
+           sem a anotação, e ele sairia de novo. */
         const anterior = r.ultimaCompetencia;
         r.ultimaCompetencia = `${ano}-${String(mes).padStart(2, '0')}`;
 
@@ -674,9 +762,6 @@
 
         [ano, mes] = R.somarMeses(ano, mes, 1);
       }
-
-      // Mês pulado sem lançar também avança a marca, e precisa ser gravado.
-      if (r.ultimaCompetencia !== marcaInicial) salvar();
     }
 
     /* Cria os lançamentos das contas fixas que já venceram até `ate`
@@ -692,18 +777,28 @@
       if (typeof ate !== 'string' || !DATA_ISO.test(ate)) {
         throw new Error(`data inválida: ${ate}. Use AAAA-MM-DD`);
       }
-      const criados = [];
+      /* Uma transação só para o laço inteiro: o registrar() de dentro não pode
+         reler, senão `r` passaria a apontar para um objeto descartado e a marca
+         de competência se perderia — o aluguel sairia em dobro. */
+      return comDadosFrescos((semMudanca) => {
+        const criados = [];
+        const marcas = () => dados.recorrencias.map((r) => r.ultimaCompetencia).join();
+        const antes = marcas();
 
-      for (const r of recorrencias()) {
-        // Um registro ruim não pode impedir os outros de saírem.
-        try {
-          materializarUma(r, ate, criados);
-        } catch (e) {
-          console.error(`conta fixa ${r.id} não pôde ser lançada`, e);
+        for (const r of recorrencias()) {
+          // Um registro ruim não pode impedir os outros de saírem.
+          try {
+            materializarUma(r, ate, criados);
+          } catch (e) {
+            console.error(`conta fixa ${r.id} não pôde ser lançada`, e);
+          }
         }
-      }
 
-      return criados;
+        // Mês pulado sem lançar também avança a marca, e precisa ser gravado.
+        // Sem marca nova, gravar à toa em toda abertura acordaria a outra aba.
+        if (marcas() === antes) semMudanca();
+        return criados;
+      });
     }
 
     /* ------------------------------------------------------ consultas --- */
@@ -804,27 +899,29 @@
     /* Quita uma fatura. Pagar NÃO é despesa nova: as compras já foram lançadas
        nas suas categorias; se o pagamento virasse gasto, contaria em dobro. */
     function pagarFatura(cartaoId, origemId, faturaEm, data) {
-      const cartao = obterConta(cartaoId);
-      if (!cartao) throw new Error('cartão não encontrado');
-      if (cartao.tipo !== 'cartao') {
-        throw new Error(`a conta ${cartao.nome} não é um cartão de crédito`);
-      }
-      // Pagar duas vezes tiraria dinheiro da conta sem quitar nada.
-      if (faturaPaga(cartaoId, faturaEm)) {
-        throw new Error(`a fatura de ${faturaEm} já foi paga`);
-      }
-      const totalDaFatura = totalFatura(cartaoId, faturaEm);
-      if (totalDaFatura <= 0) {
-        throw new Error(`não há fatura com vencimento em ${faturaEm} para pagar`);
-      }
+      return comDadosFrescos(() => {
+        const cartao = obterConta(cartaoId);
+        if (!cartao) throw new Error('cartão não encontrado');
+        if (cartao.tipo !== 'cartao') {
+          throw new Error(`a conta ${cartao.nome} não é um cartão de crédito`);
+        }
+        // Pagar duas vezes tiraria dinheiro da conta sem quitar nada.
+        if (faturaPaga(cartaoId, faturaEm)) {
+          throw new Error(`a fatura de ${faturaEm} já foi paga`);
+        }
+        const totalDaFatura = totalFatura(cartaoId, faturaEm);
+        if (totalDaFatura <= 0) {
+          throw new Error(`não há fatura com vencimento em ${faturaEm} para pagar`);
+        }
 
-      return transferir({
-        valorCentavos: totalDaFatura,
-        origemId,
-        destinoId: cartaoId,
-        data,
-        descricao: `pagamento da fatura de ${faturaEm}`,
-        faturaEm,
+        return transferir({
+          valorCentavos: totalDaFatura,
+          origemId,
+          destinoId: cartaoId,
+          data,
+          descricao: `pagamento da fatura de ${faturaEm}`,
+          faturaEm,
+        });
       });
     }
 
@@ -867,21 +964,25 @@
     }
 
     function definirOrcamento(categoria, limiteCentavos) {
-      const limite = Number(limiteCentavos);
-      if (!Number.isInteger(limite) || limite <= 0) {
-        throw new Error('o limite do orçamento precisa ser maior que zero');
-      }
-      const existente = dados.orcamentos.find((o) => o.categoria === categoria);
-      if (existente) existente.limiteCentavos = limite;
-      else dados.orcamentos.push({ categoria, limiteCentavos: limite });
-      salvar();
+      return comDadosFrescos(() => {
+        const limite = Number(limiteCentavos);
+        if (!Number.isInteger(limite) || limite <= 0) {
+          throw new Error('o limite do orçamento precisa ser maior que zero');
+        }
+        const existente = dados.orcamentos.find((o) => o.categoria === categoria);
+        if (existente) existente.limiteCentavos = limite;
+        else dados.orcamentos.push({ categoria, limiteCentavos: limite });
+      });
     }
 
     function removerOrcamento(categoria) {
-      const antes = dados.orcamentos.length;
-      dados.orcamentos = dados.orcamentos.filter((o) => o.categoria !== categoria);
-      if (dados.orcamentos.length !== antes) salvar();
-      return dados.orcamentos.length !== antes;
+      return comDadosFrescos((semMudanca) => {
+        const antes = dados.orcamentos.length;
+        dados.orcamentos = dados.orcamentos.filter((o) => o.categoria !== categoria);
+        const saiu = dados.orcamentos.length !== antes;
+        if (!saiu) semMudanca();
+        return saiu;
+      });
     }
 
     /* Como está cada orçamento no período. Só aparecem categorias com limite
@@ -912,15 +1013,20 @@
       return dados;
     }
 
+    /* Estas duas ganham de propósito: a releitura é descartada e o acervo novo
+       vai por cima. Quem protege o resultado é a aba velha, que relê antes de
+       mexer e por isso não regrava o antigo. */
     function substituir(novo) {
-      dados = migrar(novo);
-      salvar();
-      return dados;
+      return comDadosFrescos(() => {
+        dados = migrar(novo);
+        return dados;
+      });
     }
 
     function limpar() {
-      dados = vazio();
-      salvar();
+      return comDadosFrescos(() => {
+        dados = vazio();
+      });
     }
 
     return {
@@ -938,7 +1044,9 @@
       // orçamento
       orcamentos, definirOrcamento, removerOrcamento, situacaoOrcamento,
       // estado
-      estado, substituir, limpar,
+      estado, recarregar, substituir, limpar,
+      // a interface filtra o evento `storage` por ela
+      CHAVE,
       // interface liga o aviso de "não consegui salvar" aqui
       ouvintes,
       TIPOS_CONTA,
