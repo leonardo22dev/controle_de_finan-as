@@ -563,14 +563,6 @@
         if (l.parcelaGrupo && mexeNaFatura) {
           throw new Error('numa parcela só dá para mudar descrição e categoria');
         }
-        /* faturaPaga() não olha o valor: mudar uma compra já quitada deixaria a
-           fatura "paga" com outro total. O `l.faturaEm` é necessário porque
-           transferência comum também tem faturaEm null. */
-        if (l.tipo === 'gasto' && l.faturaEm && faturaPaga(l.contaId, l.faturaEm)
-            && mexeNaFatura) {
-          throw new Error('a fatura já foi paga: só dá para mudar descrição e categoria');
-        }
-
         const novos = {};
         if ('valorCentavos' in campos) {
           const valor = campos.valorCentavos;
@@ -605,10 +597,21 @@
               paraData('data' in novos ? novos.data : l.data),
               conta.diaFechamento, conta.diaVencimento))
             : null;
-          // Nem entrar: a compra ficaria dada como paga sem o dinheiro ter saído.
-          if (l.tipo === 'gasto' && novos.faturaEm
-              && faturaPaga(conta.id, novos.faturaEm)) {
-            throw new Error(`a fatura de ${novos.faturaEm} já foi paga`);
+        }
+
+        /* Entrar numa fatura coberta, ou subir um valor nela, pode: a fatura
+           reabre sozinha com a diferença. Tirar dinheiro dela, não: a sobra na
+           origem não é modelada, e o destino cobraria de novo o que já saiu.
+           A conta é comparada à parte porque dois cartões podem vencer no mesmo
+           dia, e aí o faturaEm não muda. O `l.faturaEm` é necessário porque
+           transferência comum também tem faturaEm null. */
+        if (l.tipo === 'gasto' && l.faturaEm && faturaPaga(l.contaId, l.faturaEm)) {
+          const baixa = 'valorCentavos' in novos && novos.valorCentavos < l.valorCentavos;
+          const sai = ('faturaEm' in novos && novos.faturaEm !== l.faturaEm)
+            || ('contaId' in novos && String(novos.contaId) !== String(l.contaId));
+          if (baixa || sai) {
+            throw new Error('a fatura já foi paga: apague o pagamento antes de tirar '
+              + 'dinheiro dela');
           }
         }
 
@@ -715,19 +718,6 @@
       const conta = obterConta(r.contaId);
       const contaId = conta ? r.contaId : null;
 
-      /* A fatura daquele mês pode já estar quitada — quem paga no dia 15 uma
-         fatura que fechou no dia 10 fica nessa situação o mês inteiro. Lançar
-         dentro dela deixaria o valor devido numa fatura marcada como paga, sem
-         botão de Pagar em lugar nenhum, e faturaPaga() não olha o total.
-         `editar()` recusa esse mesmo movimento; aqui ele aconteceria sozinho na
-         abertura do app, então a saída é a MESMA degradação nomeada do contaId
-         pendurado: sai sem conta. A conta continua visível, o mês continua
-         certo e nenhuma fatura é inflada — perde-se só a atribuição ao cartão
-         naquele mês. Mexer em faturaPaga() seria redesenhar a quitação. */
-      const emFaturaPaga = (vence) => conta && conta.tipo === 'cartao'
-        && faturaPaga(conta.id, paraIso(R.vencimentoDaFatura(
-          paraData(vence), conta.diaFechamento, conta.diaVencimento)));
-
       while (ano < ateAno || (ano === ateAno && mes <= ateMes)) {
         const vence = paraIso(new Date(ano, mes - 1, R.diaValido(ano, mes, r.diaDoMes)));
 
@@ -751,7 +741,7 @@
               categoria: r.categoria,
               descricao: r.descricao,
               data: vence,
-              contaId: emFaturaPaga(vence) ? null : contaId,
+              contaId,
               recorrenciaId: r.id,
             }));
           } catch (e) {

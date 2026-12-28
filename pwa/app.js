@@ -1727,15 +1727,17 @@ function camposDaFolha(l) {
   };
 }
 
-/* Por que valor, data e conta estão travados; vazio quando não estão. As
-   condições são as mesmas em que o editar recusa essas chaves. */
+/* Por que há campo travado; vazio quando não há. Na parcela são valor, data e
+   conta. Na fatura coberta o valor fica aberto, porque aumentar pode (a fatura
+   reabre) e o editar recusa se baixar; data e conta seguem travadas. */
 function travaDaFolha(l) {
   if (l.parcelaGrupo) {
     return 'Numa parcela só dá para mudar descrição e categoria: o resto faria '
       + 'a soma das parcelas divergir do total comprado.';
   }
   if (l.tipo === 'gasto' && l.faturaEm && D.faturaPaga(l.contaId, l.faturaEm)) {
-    return 'A fatura já foi paga: só dá para mudar descrição e categoria.';
+    return 'A fatura já foi paga: data e conta não mudam, e o valor só aumenta. '
+      + 'Para o resto, apague o pagamento antes.';
   }
   return '';
 }
@@ -1765,6 +1767,7 @@ function camposEditaveis(l) {
   const atual = camposDaFolha(l);
   const trava = travaDaFolha(l);
   const travado = trava ? ' disabled' : '';
+  const valorTravado = l.parcelaGrupo ? ' disabled' : '';
   const opcao = (valor, rotulo, marcado) => `<option value="${escaparAtributo(valor)}"${
     String(valor) === marcado ? ' selected' : ''}>${escapar(rotulo)}</option>`;
 
@@ -1805,7 +1808,7 @@ function camposEditaveis(l) {
       <span>Valor</span>
       <input id="edit-valor" type="text" inputmode="decimal"
              data-inicial="${escaparAtributo(atual.valor)}"
-             value="${escaparAtributo(atual.valor)}"${travado}>
+             value="${escaparAtributo(atual.valor)}"${valorTravado}>
     </label>
     <label class="campo">
       <span>Data</span>

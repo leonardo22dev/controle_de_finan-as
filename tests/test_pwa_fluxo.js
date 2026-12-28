@@ -1946,24 +1946,23 @@ function testarRecusasNaFolha() {
   const [id] = a.D.registrar({ tipo: 'gasto', valorCentavos: 3000,
     categoria: 'mercado', descricao: 'feira', data: '2026-03-15', contaId: ct });
   a.renderizar();
-  const antes = copia(a, id);
 
   abrirLinha(a, 'feira');
   a.dom.digitar('edit-descricao', 'outra coisa');
-  a.dom.digitar('edit-data', '2026-03-04');    // cairia na fatura ja paga
+  a.dom.digitar('edit-data', '2026-03-04');    // cai na fatura ja paga
   a.dom.clicar('edit-salvar');
-  checar('mover para fatura paga mostra o motivo',
-    /fatura de 2026-03-17 já foi paga/.test(erroDaFolha(a)), erroDaFolha(a));
-  checar('a folha continua aberta', a.dom.porId('folha-form').hidden === false);
-  checar('nada foi gravado', copia(a, id) === antes, copia(a, id));
+  checar('mover para fatura paga agora reabre',
+    a.D.obterLancamento(id).faturaEm === '2026-03-17'
+    && a.D.restanteDaFatura(ct, '2026-03-17') === 3000, erroDaFolha(a));
 
-  a.dom.digitar('edit-data', '2026-03-15');
+  abrirLinha(a, 'outra coisa');
+  const depois = copia(a, id);
   for (const ruim of ['0', '', 'abc']) {
     a.dom.digitar('edit-valor', ruim);
     a.dom.clicar('edit-salvar');
     checar(`valor "${ruim}" e recusado em portugues`,
       /valor maior que zero/.test(erroDaFolha(a))
-      && copia(a, id) === antes, erroDaFolha(a));
+      && copia(a, id) === depois, erroDaFolha(a));
   }
 }
 
@@ -1980,11 +1979,13 @@ function testarFaturaPagaNaFolha() {
   const chamadas = espiarEditar(a);
 
   abrirLinha(a, 'tenis');
-  checar('fatura paga: valor, data e conta travados',
-    ['edit-valor', 'edit-data', 'edit-conta']
-      .every((c) => a.dom.porId(c).disabled === true));
+  checar('fatura paga: data e conta travados, valor nao',
+    a.dom.porId('edit-data').disabled === true
+    && a.dom.porId('edit-conta').disabled === true
+    && a.dom.porId('edit-valor').disabled !== true);
   checar('a folha diz que a fatura ja foi paga',
-    /fatura já foi paga/.test(limpo(a.dom.porId('folha-form-corpo').innerHTML)));
+    /fatura já foi paga.*apague o pagamento/.test(
+      limpo(a.dom.porId('folha-form-corpo').innerHTML).replace(/\s+/g, ' ')));
   a.dom.digitar('edit-descricao', 'tenis azul');
   a.dom.digitar('edit-categoria', 'lazer');
   a.dom.clicar('edit-salvar');
@@ -1993,6 +1994,33 @@ function testarFaturaPagaNaFolha() {
     && a.D.obterLancamento(id).categoria === 'lazer', erroDaFolha(a));
   checar('e so essas duas chaves saem da folha',
     chamadas[0] === 'categoria,descricao', chamadas[0]);
+
+  abrirLinha(a, 'tenis azul');
+  const antes = copia(a, id);
+  a.dom.digitar('edit-valor', '199,99');
+  a.dom.clicar('edit-salvar');
+  checar('fatura paga: baixar o valor e recusado',
+    /apague o pagamento/.test(erroDaFolha(a)) && copia(a, id) === antes,
+    erroDaFolha(a));
+  checar('a folha continua aberta na recusa',
+    a.dom.porId('folha-form').hidden === false);
+
+  // Data e conta estao travadas na folha; a recusa de verdade e a do editar.
+  const motivo = (campos) => {
+    try { a.D.editar(id, campos); return ''; } catch (e) { return e.message; }
+  };
+  checar('fatura paga: mudar para outro vencimento e recusado',
+    /apague o pagamento/.test(motivo({ data: '2026-03-15' }))
+    && copia(a, id) === antes, copia(a, id));
+  checar('fatura paga: mudar a conta e recusado',
+    /apague o pagamento/.test(motivo({ contaId: cc }))
+    && copia(a, id) === antes, copia(a, id));
+
+  a.dom.digitar('edit-valor', '250,00');
+  a.dom.clicar('edit-salvar');
+  checar('fatura paga: aumentar o valor agora reabre',
+    a.D.obterLancamento(id).valorCentavos === 25000
+    && a.D.restanteDaFatura(ct, '2026-03-17') === 5000, erroDaFolha(a));
 }
 
 function testarParcelaNaFolha() {
