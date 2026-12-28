@@ -98,7 +98,10 @@ def transferir(
     Transferência não é gasto nem receita. Os relatórios filtram por
     `tipo = 'gasto'`, então ela nunca polui o resumo por categoria.
     """
-    if valor_centavos <= 0:
+    # Aqui, e nao em `pagar_fatura`, para valer para todo chamador. Um float
+    # gravado faz `fmt.brl` estourar em /fatura, /ultimos e na confirmacao ate
+    # alguem consertar a linha na mao; o PWA ja recusa do mesmo jeito.
+    if not isinstance(valor_centavos, int) or valor_centavos <= 0:
         raise ValueError("valor da transferência precisa ser maior que zero")
 
     if conta_origem_id == conta_destino_id:
@@ -130,8 +133,11 @@ def pagar_fatura(
     conta_origem_id: int,
     fatura_em: str,
     ocorrido_em: date,
+    valor_centavos: int | None = None,
 ) -> int:
     """Quita uma fatura: transferência da conta de origem para o cartão.
+
+    Sem `valor_centavos`, paga o que falta.
 
     Pagar a fatura **não é uma despesa nova** — as compras já foram lançadas
     nas suas categorias. Se o pagamento virasse um gasto, todo mês seria
@@ -143,17 +149,21 @@ def pagar_fatura(
     if cartao["tipo"] != "cartao":
         raise ValueError(f"a conta {cartao['nome']!r} não é um cartão de crédito")
 
-    # Pagar duas vezes tiraria dinheiro da conta sem quitar nada.
+    # Sem nada faltando, outro pagamento tiraria dinheiro sem quitar nada.
     if db.fatura_paga(usuario_id, cartao_id, fatura_em):
         raise ValueError(f"a fatura de {fatura_em} já foi paga")
 
-    total = db.total_fatura(usuario_id, cartao_id, fatura_em)
-    if total <= 0:
+    if db.total_fatura(usuario_id, cartao_id, fatura_em) <= 0:
         raise ValueError(f"não há fatura com vencimento em {fatura_em} para pagar")
+
+    # `is None` e não `or`: zero informado tem de ser recusado, não virar o
+    # restante.
+    if valor_centavos is None:
+        valor_centavos = db.restante_da_fatura(usuario_id, cartao_id, fatura_em)
 
     return transferir(
         usuario_id,
-        total,
+        valor_centavos,
         conta_origem_id,
         cartao_id,
         ocorrido_em,
@@ -298,6 +308,26 @@ def editar(
                     conta["dia_fechamento"],
                     conta["dia_vencimento"],
                 ).isoformat()
+
+    # Encolher o devido abaixo do que já foi pago, não: a sobra não é modelada
+    # e o dinheiro sumiria dos registros. O teste não é "está coberta" porque
+    # uma compra nova reabre a fatura sem devolver o pagamento. Só conta o que
+    # diminui o devido: pagar a mais é permitido, e a sobra que já existe não
+    # pode travar a descrição. A conta é comparada à parte porque dois cartões
+    # podem vencer no mesmo dia, e aí a `fatura_em` não muda.
+    if atual["tipo"] == "gasto" and atual["fatura_em"]:
+        sai = any(
+            chave in campos and campos[chave] != atual[chave]
+            for chave in ("fatura_em", "conta_id")
+        )
+        fica = 0 if sai else campos.get("valor_centavos", atual["valor_centavos"])
+        fatura = (usuario_id, atual["conta_id"], atual["fatura_em"])
+        devido = db.total_fatura(*fatura) - atual["valor_centavos"] + fica
+        if fica < atual["valor_centavos"] and db.pago_da_fatura(*fatura) > devido:
+            raise ValueError(
+                "essa fatura já tem pagamento: apague o pagamento antes de tirar "
+                "dinheiro dela"
+            )
 
     return db.atualizar_lancamento(lancamento_id, usuario_id, campos)
 

@@ -679,6 +679,139 @@ function testarFatura() {
   checar('recusa pagar fatura vazia', erro);
 }
 
+/* Espelha testar_quitacao_por_valor: "paga" é cobrir o total, não existir
+   um pagamento. */
+function testarQuitacaoPorValor() {
+  grupo('fatura: quitação por valor');
+  const VENC = '2026-03-17';
+
+  // Uma compra de R$ 500,00 na fatura, salvo no caso que pede fatura vazia.
+  const montar = (comCompra = true) => {
+    const c = cenario();
+    if (comCompra) {
+      c.D.registrar({ tipo: 'gasto', valorCentavos: 50000, categoria: 'compras',
+        descricao: 'geladeira', data: '2026-03-05', contaId: c.cartao });
+    }
+    return c;
+  };
+  /* Transferência direta para montar o "já pago": não depende de pagarFatura,
+     que é justamente o que está sendo testado. */
+  const transferirPara = (c, valorCentavos, faturaEm = VENC) => c.D.transferir({
+    valorCentavos, origemId: c.cc, destinoId: c.cartao, data: '2026-03-15', faturaEm,
+  });
+  const paga = (c) => c.D.faturaPaga(c.cartao, VENC);
+  const resta = (c) => c.D.restanteDaFatura(c.cartao, VENC);
+  const pago = (c) => c.D.pagoDaFatura(c.cartao, VENC);
+  const pagar = (c, valor) => c.D.pagarFatura(c.cartao, c.cc, VENC, '2026-03-17', valor);
+  const recusa = (fn) => {
+    try { fn(); return ''; } catch (e) { return e.message; }
+  };
+
+  let c = montar();
+  transferirPara(c, 25000);
+  checar('fatura paga pela metade não está paga',
+    paga(c) === false && resta(c) === 25000, `${paga(c)} / ${resta(c)}`);
+
+  c = montar();
+  transferirPara(c, 50000);
+  checar('fatura paga por inteiro está paga',
+    paga(c) === true && resta(c) === 0, `${paga(c)} / ${resta(c)}`);
+
+  c = montar();
+  transferirPara(c, 20000);
+  const depoisDaPrimeira = paga(c);
+  transferirPara(c, 30000);
+  checar('dois pagamentos parciais que somam o total quitam',
+    depoisDaPrimeira === false && paga(c) === true && pago(c) === 50000,
+    `${depoisDaPrimeira} -> ${paga(c)} / ${pago(c)}`);
+
+  c = montar();
+  pagar(c, 60000);
+  checar('pagamento acima do restante cobre e não vira troco',
+    paga(c) === true && resta(c) === 0 && pago(c) === 60000,
+    `${paga(c)} / ${resta(c)} / ${pago(c)}`);
+
+  c = montar(false);
+  transferirPara(c, 10000);
+  checar('fatura sem compra não está paga', paga(c) === false, String(paga(c)));
+
+  c = montar();
+  transferirPara(c, 50000, null);
+  checar('transferência sem faturaEm não conta como pagamento',
+    pago(c) === 0 && paga(c) === false
+    && c.D.faturasEmAberto(c.cartao).some((f) => f.faturaEm === VENC),
+    `${pago(c)} / ${paga(c)}`);
+
+  c = montar();
+  transferirPara(c, 20000);
+  const antesDeQuitar = paga(c);
+  const idResto = pagar(c);
+  const resto = c.D.obterLancamento(idResto);
+  checar('pagar sem valor paga o restante',
+    antesDeQuitar === false && resto.valorCentavos === 30000
+    && resto.faturaEm === VENC && paga(c) === true,
+    `${antesDeQuitar} / ${resto.valorCentavos} / ${paga(c)}`);
+
+  const qtdAntes = c.D.estado().lancamentos.length;
+  const msgDupla = recusa(() => pagar(c));
+  checar('pagar de novo uma fatura já coberta é recusado',
+    /já foi paga/.test(msgDupla) && c.D.estado().lancamentos.length === qtdAntes,
+    msgDupla);
+
+  c = montar();
+  const idParcial = pagar(c, 20000);
+  checar('pagar com valor informado registra esse valor',
+    c.D.obterLancamento(idParcial).valorCentavos === 20000 && resta(c) === 30000,
+    `${c.D.obterLancamento(idParcial).valorCentavos} / ${resta(c)}`);
+
+  c = montar();
+  const antes = c.D.estado().lancamentos.length;
+  const msgs = [0, -100].map((v) => recusa(() => pagar(c, v)));
+  checar('valor zero ou negativo é recusado',
+    msgs.every((m) => /maior que zero/.test(m))
+    && c.D.estado().lancamentos.length === antes,
+    JSON.stringify(msgs));
+
+  // Fração de centavo no acervo derruba toda tela que formata dinheiro.
+  c = montar();
+  const antesDaFracao = c.D.estado().lancamentos.length;
+  const msgFracao = recusa(() => pagar(c, 100.5));
+  checar('valor que não é inteiro de centavos é recusado',
+    /maior que zero/.test(msgFracao)
+    && c.D.estado().lancamentos.length === antesDaFracao,
+    msgFracao || 'aceitou');
+
+  /* A lista: quem não está coberta continua nela, dizendo quanto falta. */
+  const lista = (cen) => cen.D.faturasEmAberto(cen.cartao);
+  const resumo = (cen) => JSON.stringify(lista(cen));
+
+  c = montar();
+  transferirPara(c, 25000);
+  checar('fatura paga pela metade continua na lista',
+    lista(c).length === 1 && lista(c)[0].faturaEm === VENC
+    && lista(c)[0].restante === 25000, resumo(c));
+
+  c = montar();
+  transferirPara(c, 50000);
+  checar('fatura coberta sai da lista', lista(c).length === 0, resumo(c));
+
+  c = montar();
+  pagar(c);
+  c.D.registrar({ tipo: 'gasto', valorCentavos: 7000, categoria: 'compras',
+    descricao: 'livro', data: '2026-03-08', contaId: c.cartao });
+  checar('compra lançada depois do pagamento reabre a fatura',
+    lista(c).length === 1 && lista(c)[0].faturaEm === VENC
+    && lista(c)[0].restante === 7000, resumo(c));
+
+  c = montar();
+  c.D.registrar({ tipo: 'gasto', valorCentavos: 7000, categoria: 'compras',
+    descricao: 'livro', data: '2026-03-08', contaId: c.cartao });
+  transferirPara(c, 20000);
+  checar('o total da lista continua sendo o das compras',
+    (lista(c)[0] || {}).total === 57000 && lista(c)[0].qtd === 2
+    && lista(c)[0].restante === 37000, resumo(c));
+}
+
 function testarApagar() {
   grupo('apagar');
   const { D, cc, cartao } = cenario();
@@ -1321,10 +1454,8 @@ function testarMaterializar() {
     igual(naFatura, ['2026-11-17', '2026-12-17', '2027-01-17']),
     JSON.stringify(naFatura));
 
-  /* Fixa num cartao cuja fatura daquele mes JA FOI PAGA. Lancar dentro dela
-     deixaria dinheiro devido numa fatura marcada como paga, sem botao de Pagar
-     em lugar nenhum — e `editar()` recusa o movimento identico, com todas as
-     letras. Mesma degradacao nomeada do contaId pendurado: sai sem conta. */
+  /* Fixa num cartao cuja fatura daquele mes ja esta coberta: o lancamento cai
+     nela do mesmo jeito e a fatura reabre com a diferenca. */
   const quitada = cenario();
   quitada.D.registrar({ tipo: 'gasto', valorCentavos: 25000, categoria: 'compras',
     descricao: 'tenis', data: '2026-12-01', contaId: quitada.cartao });
@@ -1339,32 +1470,27 @@ function testarMaterializar() {
     inicioEm: '2026-12-01', contaId: quitada.cartao });
   const criadosNaPaga = quitada.D.materializarRecorrencias('2026-12-20');
   /* `|| {}`: sem a guarda, uma regressao que nao lance nada aqui relata a
-     primeira falha e depois aborta a suite inteira num TypeError, em vez de
-     relatar o resto. O {} nao afrouxa nada — undefined nao e null nem a data
-     esperada, entao cada checagem continua falhando pelo nome dela. */
+     primeira falha e depois aborta a suite inteira num TypeError. */
   const netflix = quitada.D.obterLancamento(criadosNaPaga[0]) || {};
-  checar('a fixa do mes da fatura paga e lancada mesmo assim',
-    criadosNaPaga.length === 1 && netflix.data === '2026-12-05',
-    JSON.stringify(criadosNaPaga));
-  checar('mas sai sem conta, nao dentro da fatura paga',
-    netflix.contaId === null && netflix.faturaEm === null,
+  checar('conta fixa cai no cartao mesmo com a fatura coberta',
+    criadosNaPaga.length === 1
+    && String(netflix.contaId) === String(quitada.cartao)
+    && netflix.faturaEm === '2026-12-17',
     `${netflix.contaId} / ${netflix.faturaEm}`);
-  checar('a fatura paga nao e inflada',
-    quitada.D.totalFatura(quitada.cartao, '2026-12-17') === 25000,
-    String(quitada.D.totalFatura(quitada.cartao, '2026-12-17')));
-  checar('e continua paga, sem fatura nova em aberto',
-    quitada.D.faturaPaga(quitada.cartao, '2026-12-17')
-    && quitada.D.faturasEmAberto(quitada.cartao).length === 0,
-    JSON.stringify(quitada.D.faturasEmAberto(quitada.cartao)));
-  // O gasto nao some: o mes continua sabendo que ele existiu.
-  checar('o gasto continua contando no mes',
-    quitada.D.total('gasto', '2026-12-01', '2026-12-31') === 27500,
-    String(quitada.D.total('gasto', '2026-12-01', '2026-12-31')));
+  const reaberta = quitada.D.faturasEmAberto(quitada.cartao);
+  checar('e a fatura reabre com o valor da fixa',
+    !quitada.D.faturaPaga(quitada.cartao, '2026-12-17')
+    && reaberta.length === 1 && reaberta[0].restante === 2500,
+    JSON.stringify(reaberta));
   checar('a competencia anda igual',
     quitada.D.obterRecorrencia(idFixa).ultimaCompetencia === '2026-12',
     String(quitada.D.obterRecorrencia(idFixa).ultimaCompetencia));
+  // 25000 do tenis + 2500 da fixa; o pagamento e transferencia e nao soma.
+  checar('o gasto continua contando no mes',
+    quitada.D.total('gasto', '2026-12-01', '2026-12-31') === 27500,
+    String(quitada.D.total('gasto', '2026-12-01', '2026-12-31')));
 
-  // E o mes seguinte, cuja fatura nao foi paga, sai UMA vez e no cartao.
+  // E o mes seguinte sai UMA vez e no cartao.
   const criadosDepois = quitada.D.materializarRecorrencias('2027-01-20');
   const janeiro = quitada.D.obterLancamento(criadosDepois[0]) || {};
   checar('o mes seguinte sai uma vez so', criadosDepois.length === 1,
@@ -1552,55 +1678,160 @@ function testarEditarGuardas() {
     D.faturaPaga(cartao, '2026-03-17') === true);
 }
 
-/* Fatura quitada: o que muda o total ou o ciclo dela fica travado. */
+/* Fatura coberta: so o que tira dinheiro dela fica travado. */
 function testarEditarFaturaPaga() {
   grupo('corrigir lancamento: fatura paga');
-  const { D, cc, cartao } = cenario();
-  const recusa = (id, campos) => {
-    try { D.editar(id, campos); return false; } catch (e) { return true; }
-  };
-  const gastar = (data, contaId) => D.registrar({ tipo: 'gasto', valorCentavos: 10000,
-    categoria: 'compras', descricao: 'tenis', data, contaId })[0];
-  const novaPaga = () => gastar('2026-03-05', cartao);
 
-  const valor = novaPaga();
-  const data = novaPaga();
-  const conta = novaPaga();
-  const texto = novaPaga();
-  D.pagarFatura(cartao, cc, '2026-03-17', '2026-03-17');
-  const total = () => D.totalFatura(cartao, '2026-03-17');
+  // Fatura de marco coberta, com uma compra so. Cada caso monta a sua.
+  function coberta() {
+    const c = cenario();
+    const gastar = (data, contaId) => c.D.registrar({ tipo: 'gasto',
+      valorCentavos: 10000, categoria: 'compras', descricao: 'tenis', data,
+      contaId })[0];
+    const id = gastar('2026-03-05', c.cartao);
+    c.D.pagarFatura(c.cartao, c.cc, '2026-03-17', '2026-03-17');
+    const paga = () => c.D.faturaPaga(c.cartao, '2026-03-17');
+    const restante = () => c.D.restanteDaFatura(c.cartao, '2026-03-17');
+    const recusa = (alvo, campos) => {
+      try { c.D.editar(alvo, campos); return ''; } catch (e) { return e.message; }
+    };
+    return { ...c, id, gastar, paga, restante, recusa };
+  }
+  const desfazer = /apague o pagamento/;
 
-  checar('fatura paga: recusa aumentar o valor', recusa(valor, { valorCentavos: 90000 }));
-  checar('fatura paga: o total nao muda', total() === 40000, total());
-  checar('fatura paga: recusa mudar a data', recusa(data, { data: '2026-03-15' }));
-  checar('fatura paga: recusa tirar do cartao', recusa(conta, { contaId: cc }));
+  const deFora = coberta();
+  const solto = deFora.gastar('2026-03-05', deFora.cc);
+  checar('mover compra para dentro de fatura coberta reabre a fatura',
+    deFora.recusa(solto, { contaId: deFora.cartao }) === ''
+    && !deFora.paga() && deFora.restante() === 10000, deFora.restante());
+
+  const deAbril = coberta();
+  const abril = deAbril.gastar('2026-03-15', deAbril.cartao);
+  checar('mudar a data para dentro de fatura coberta tambem reabre',
+    deAbril.recusa(abril, { data: '2026-03-05' }) === ''
+    && !deAbril.paga() && deAbril.restante() === 10000, deAbril.restante());
+
+  const subir = coberta();
+  checar('aumentar o valor de compra em fatura coberta reabre a fatura',
+    subir.recusa(subir.id, { valorCentavos: 90000 }) === ''
+    && !subir.paga() && subir.restante() === 80000, subir.restante());
+
+  const tirar = coberta();
+  /* Mesmo fechamento e vencimento: a fatura nova teria a MESMA data, e so a
+     troca de conta denuncia que o dinheiro saiu daqui. */
+  const gemeo = tirar.D.criarConta({ nome: 'Master', tipo: 'cartao',
+    diaFechamento: 10, diaVencimento: 17 });
+  const antes = JSON.stringify(tirar.D.obterLancamento(tirar.id));
+  for (const [rotulo, campos] of [
+    ['para conta corrente', { contaId: tirar.cc }],
+    ['para sem conta', { contaId: null }],
+    ['para outro cartao de mesmo vencimento', { contaId: gemeo }],
+    ['mudando a data para outro vencimento', { data: '2026-03-15' }],
+  ]) {
+    const motivo = tirar.recusa(tirar.id, { descricao: 'meio', ...campos });
+    checar(`tirar compra de fatura coberta e recusado: ${rotulo}`,
+      desfazer.test(motivo), motivo || 'aceitou');
+  }
+  checar('tirar recusado nao grava nada',
+    JSON.stringify(tirar.D.obterLancamento(tirar.id)) === antes && tirar.paga(),
+    JSON.stringify(tirar.D.obterLancamento(tirar.id)));
+
+  const baixar = coberta();
+  const motivo = baixar.recusa(baixar.id, { valorCentavos: 9999 });
+  checar('baixar o valor de compra em fatura coberta e recusado',
+    desfazer.test(motivo)
+    && baixar.D.obterLancamento(baixar.id).valorCentavos === 10000,
+    motivo || 'aceitou');
+
+  const manter = coberta();
+  checar('fatura coberta: o que nao tira dinheiro passa',
+    manter.recusa(manter.id, { valorCentavos: 10000, data: '2026-03-04',
+      contaId: manter.cartao }) === '' && manter.paga());
   checar('fatura paga: aceita descricao e categoria',
-    !recusa(texto, { descricao: 'tenis azul', categoria: 'lazer' })
-    && D.obterLancamento(texto).descricao === 'tenis azul');
-
-  // Entrar numa fatura quitada a deixaria "paga" sem o dinheiro ter saido.
-  const deFora = gastar('2026-03-05', cc);
-  const deAbril = gastar('2026-03-15', cartao);
-  const antes = total();
-  checar('recusa trazer gasto de outra conta para fatura paga',
-    recusa(deFora, { descricao: 'meio', contaId: cartao }));
-  checar('recusa mudar a data para dentro de fatura paga',
-    recusa(deAbril, { data: '2026-03-05' }));
-  checar('nada entrou na fatura paga', total() === antes, total());
-  checar('a recusa nao grava a descricao',
-    D.obterLancamento(deFora).descricao === 'tenis');
+    manter.recusa(manter.id, { descricao: 'tenis azul', categoria: 'lazer' }) === ''
+    && manter.D.obterLancamento(manter.id).descricao === 'tenis azul');
 
   // Receita no cartao nao soma na fatura, entao nao ha o que travar.
-  const [estorno] = D.registrar({ tipo: 'receita', valorCentavos: 500,
-    categoria: 'outros', data: '2026-03-05', contaId: cartao });
+  const [estorno] = manter.D.registrar({ tipo: 'receita', valorCentavos: 500,
+    categoria: 'outros', data: '2026-03-05', contaId: manter.cartao });
   checar('receita no ciclo pago continua editavel',
-    !recusa(estorno, { valorCentavos: 700 }));
+    manter.recusa(estorno, { valorCentavos: 400 }) === '');
 
   // Transferencia comum tem faturaEm null, igual ao gasto fora do cartao.
-  D.transferir({ valorCentavos: 100, origemId: cartao, destinoId: cc,
-    data: '2026-03-20' });
+  const naCorrente = manter.gastar('2026-03-05', manter.cc);
+  manter.D.transferir({ valorCentavos: 100, origemId: manter.cartao,
+    destinoId: manter.cc, data: '2026-03-20' });
   checar('transferencia sem fatura nao trava gasto da conta',
-    !recusa(deFora, { valorCentavos: 200 }));
+    manter.recusa(naCorrente, { valorCentavos: 200 }) === '');
+
+  /* O que protege e o dinheiro pago, nao o rotulo "coberta": uma compra nova
+     reabre a fatura, e encolher a antiga deixaria o pago maior que o devido. */
+  function reaberta() {
+    const c = coberta();
+    c.gastar('2026-03-06', c.cartao);          // total 20000, pago 10000
+    return c;
+  }
+  // A sequencia da sonda: paga 500, chega 100, tenta tirar da compra de 500.
+  for (const [rotulo, campos] of [
+    ['baixando o valor', () => ({ valorCentavos: 10000 })],
+    ['mudando a data para outro vencimento', () => ({ data: '2026-03-15' })],
+    ['mudando a conta', (c) => ({ contaId: c.cc })],
+  ]) {
+    const c = cenario();
+    const comprar = (valorCentavos, data) => c.D.registrar({ tipo: 'gasto',
+      valorCentavos, categoria: 'mercado', data, contaId: c.cartao })[0];
+    const grande = comprar(50000, '2026-03-05');
+    c.D.pagarFatura(c.cartao, c.cc, '2026-03-17', '2026-03-17');
+    comprar(10000, '2026-03-06');
+    const antesDaSonda = JSON.stringify(c.D.obterLancamento(grande));
+    let motivo = '';
+    try { c.D.editar(grande, campos(c)); } catch (e) { motivo = e.message; }
+    checar(`fatura reaberta: o pago nao passa do devido, ${rotulo}`,
+      desfazer.test(motivo)
+      && JSON.stringify(c.D.obterLancamento(grande)) === antesDaSonda,
+      motivo || 'aceitou');
+  }
+
+  const folga = reaberta();                    // 20000 devidos, 10000 pagos
+  checar('com folga, baixar o valor passa',
+    folga.recusa(folga.id, { valorCentavos: 100 }) === ''
+    && folga.restante() === 100, folga.restante());
+  const justo = reaberta();
+  checar('com folga, tirar a compra passa',
+    justo.recusa(justo.id, { contaId: justo.cc }) === '' && justo.paga(),
+    justo.restante());
+
+  const parcial = cenario();
+  const [meia] = parcial.D.registrar({ tipo: 'gasto', valorCentavos: 10000,
+    categoria: 'mercado', data: '2026-03-05', contaId: parcial.cartao });
+  parcial.D.pagarFatura(parcial.cartao, parcial.cc, '2026-03-17', '2026-03-17', 4000);
+  const tentar = (campos) => {
+    try { parcial.D.editar(meia, campos); return ''; } catch (e) { return e.message; }
+  };
+  checar('paga em parte: baixar abaixo do pago e recusado',
+    desfazer.test(tentar({ valorCentavos: 3999 })));
+  checar('paga em parte: baixar ate o pago passa',
+    tentar({ valorCentavos: 4000 }) === ''
+    && parcial.D.faturaPaga(parcial.cartao, '2026-03-17'));
+
+  /* Pagar a mais e permitido, entao uma fatura pode ja estar com sobra. O que
+     nao diminui o devido continua passando, senao nem a descricao gravaria. */
+  const sobra = cenario();
+  const [pouco] = sobra.D.registrar({ tipo: 'gasto', valorCentavos: 10000,
+    categoria: 'mercado', data: '2026-03-05', contaId: sobra.cartao });
+  sobra.D.pagarFatura(sobra.cartao, sobra.cc, '2026-03-17', '2026-03-17', 15000);
+  /* Devolve o motivo, e nao um booleano: qualquer outro erro de validacao
+     passaria por guarda do dinheiro funcionando. */
+  const passa = (campos) => {
+    try { sobra.D.editar(pouco, campos); return ''; } catch (e) { return e.message; }
+  };
+  const naDescricao = passa({ descricao: 'feira' });
+  checar('paga a mais: descricao grava', naDescricao === '', naDescricao);
+  const aoSubir = passa({ valorCentavos: 11000 });
+  checar('paga a mais: subir o valor passa', aoSubir === '', aoSubir);
+  const aoBaixar = passa({ valorCentavos: 9000 });
+  checar('paga a mais: baixar e recusado', desfazer.test(aoBaixar),
+    aoBaixar || 'aceitou');
 }
 
 // ---------------------------------------------------------------------------
@@ -1921,6 +2152,7 @@ function main() {
   testarCartaoEParcelas();
   testarSaldoETransferencia();
   testarFatura();
+  testarQuitacaoPorValor();
   testarApagar();
   testarOrcamento();
   testarCategoriasMaisUsadas();

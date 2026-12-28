@@ -104,17 +104,43 @@ para o app aceitar.
    Nomeado aqui para que a mudança dos testes que as fixam não pareça uma
    guarda sendo afrouxada por tarefa posterior — ela é intencional, e este
    parágrafo é a autorização.
-   - `pwa/dados.js:523` (não deixa **entrar** em fatura quitada) **sai**: agora
-     a fatura reabre com a diferença.
-   - `pwa/dados.js:628` (conta fixa "sai sem conta") **sai**: o mês volta a
-     cair no cartão certo e a fatura reabre.
-   - `pwa/dados.js:481` **encolhe** para uma regra só: não deixa **tirar
-     dinheiro** de uma fatura já coberta — mover uma compra para fora dela, ou
-     baixar o valor dela. Aumentar o valor passa a poder (a fatura reabre com a
-     diferença). O motivo de manter esse pedaço é o anti-objetivo 3: tirar uma
-     compra de uma fatura coberta deixa sobra na origem, que não é modelada
-     (decisão 6), e faz o destino pedir dinheiro que já saiu. A mensagem manda
-     desfazer o pagamento primeiro.
+   *As guardas vão nomeadas pela função que as contém, não por número de
+   linha: duas delas deixaram de existir e a terceira já mudou de lugar duas
+   vezes desde que este parágrafo foi escrito.*
+   - Em `editar()`, a que não deixava **entrar** em fatura quitada (o
+     `throw` de "a fatura de … já foi paga" no recálculo de `faturaEm`)
+     **sai**: agora a fatura reabre com a diferença.
+   - Em `materializarUma()`, a degradação `emFaturaPaga` que fazia a conta fixa
+     "sair sem conta" **sai**: o mês volta a cair no cartão certo e a fatura
+     reabre.
+   - Em `editar()`, a guarda de fatura paga **encolhe** para uma regra só: não deixa **tirar
+     dinheiro** de uma fatura que já tem pagamento. Aumentar o valor passa a
+     poder (a fatura reabre com a diferença). O motivo de manter esse pedaço é
+     o anti-objetivo 3: tirar uma compra deixa sobra na origem, que não é
+     modelada (decisão 6), e faz o destino pedir dinheiro que já saiu. A
+     mensagem manda desfazer o pagamento primeiro.
+
+     **Emenda de 28/12/2026, durante a execução.** Este parágrafo dizia
+     "de uma fatura já **coberta**", e esse teste tem buraco: uma compra nova
+     reabre a fatura sem devolver o pagamento, então, com a fatura reaberta, dava
+     para baixar a compra antiga abaixo do que já tinha sido pago. Reproduzido
+     por sonda: compra de R$ 500, paga R$ 500, chega compra de R$ 100, baixar a
+     de R$ 500 para R$ 100 era aceito e deixava total R$ 200 com R$ 500 pagos —
+     R$ 300 que saíram da conta sem nada dever. O teste correto não é "está
+     coberta" e sim **"o pago passaria do devido depois da mudança"**, e só
+     conta mudança que **diminui** o devido (senão pagar a mais travaria até a
+     descrição). Vale nas duas metades. Quem for simplificar esta guarda:
+     voltar para a versão por cobertura reabre o buraco.
+
+     **O alcance desta invariante é o caminho de _corrigir_, não o de
+     _apagar_.** `apagarId` e `apagarGrupo` continuam sem guarda nenhuma e
+     ainda conseguem encolher o devido abaixo do que já foi pago — isso é
+     anterior a esta leva (a mesma sonda reproduz em `86d6881`) e ficou de
+     fora de propósito, porque consertar exige decidir o que acontece com o
+     pagamento órfão: recusar o apagar, apagar o pagamento junto, ou avisar e
+     deixar passar. **É a próxima decisão de desenho**, e com `editar` fechado
+     nas duas metades o apagar é o único caminho que resta para criar o
+     problema.
 
 5. **O acervo existente não é migrado.** Uma fatura hoje marcada como paga com
    valor insuficiente passa a constar em aberto com o restante. Isso é a

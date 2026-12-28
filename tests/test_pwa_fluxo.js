@@ -826,6 +826,177 @@ function testarPagarCom() {
     linha() && linha().textContent);
 }
 
+function testarFaturaParcialNaTela() {
+  grupo('fatura parcialmente paga: a tela diz quanto falta');
+  const a = carregarApp({ hoje: '2026-03-12' });
+  const cc = a.D.criarConta({ nome: 'Itau', tipo: 'corrente',
+    saldoInicialCentavos: 100000 });
+  const visa = a.D.criarConta({ nome: 'Visa', tipo: 'cartao',
+    diaFechamento: 10, diaVencimento: 17 });
+  a.D.registrar({ tipo: 'gasto', valorCentavos: 50000, categoria: 'compras',
+    descricao: 'geladeira', data: '2026-03-05', contaId: visa });
+  const cartaoNaTela = () => {
+    a.renderizar();
+    return limpo(a.dom.porId('faturas-conteudo').innerHTML);
+  };
+
+  // Sem pagamento, "faltam R$ 500 de R$ 500" seria ruído.
+  const antes = cartaoNaTela();
+  const respostaAntes = limpo(a.verFaturas());
+  checar('o cartão de fatura sem pagamento mostra só o total',
+    antes.includes('R$ 500,00') && !antes.includes('faltam')
+    && respostaAntes.includes('R$ 500,00') && !respostaAntes.includes('faltam'),
+    `${antes} | ${respostaAntes}`);
+
+  a.D.pagarFatura(visa, cc, '2026-03-17', '2026-03-12', 20000);
+
+  const depois = cartaoNaTela();
+  checar('o cartão de fatura parcialmente paga diz quanto falta',
+    depois.includes('R$ 500,00') && depois.includes('faltam R$ 300,00'), depois);
+  const resposta = limpo(a.verFaturas());
+  checar('a pergunta pela fatura também diz quanto falta',
+    resposta.includes('R$ 500,00') && resposta.includes('faltam R$ 300,00'),
+    resposta);
+}
+
+/* Cartão com uma fatura de R$ 500 e duas contas de onde pagar. `abrir` passa
+   pelo botão Pagar de verdade. */
+function cenarioDePagamento(armazenamento = armazenamentoFalso()) {
+  const a = carregarApp({ hoje: '2026-03-12', armazenamento });
+  const cc = a.D.criarConta({ nome: 'Itau', tipo: 'corrente',
+    saldoInicialCentavos: 100000 });
+  const din = a.D.criarConta({ nome: 'Carteira', tipo: 'dinheiro',
+    saldoInicialCentavos: 100000 });
+  const visa = a.D.criarConta({ nome: 'Visa', tipo: 'cartao',
+    diaFechamento: 10, diaVencimento: 17 });
+  a.D.registrar({ tipo: 'gasto', valorCentavos: 50000, categoria: 'compras',
+    descricao: 'geladeira', data: '2026-03-05', contaId: visa });
+  return { a, cc, din, visa, venc: '2026-03-17' };
+}
+
+function abrirPagamento(a) {
+  a.renderizar();
+  a.dom.porId('faturas-conteudo').querySelector('.btn-pagar').click();
+}
+
+const campoPagar = (a) => (a.dom.porId('pagar-valor') || {}).value;
+const botaoPagar = (a) => limpo((a.dom.porId('pagar-confirmar') || {}).textContent || '');
+const erroDoPagamento = (a) => String((a.dom.porId('pagar-erro') || {}).textContent || '');
+
+function testarValorDaFatura() {
+  grupo('pagar fatura: o campo de valor manda no botao');
+
+  let c = cenarioDePagamento();
+  abrirPagamento(c.a);
+  checar('o campo vem preenchido com o restante', campoPagar(c.a) === '500,00',
+    String(campoPagar(c.a)));
+  c.a.dom.clicar('pagar-confirmar');
+  checar('pagar sem mexer no campo quita a fatura',
+    c.a.D.faturaPaga(c.visa, c.venc) && c.a.D.pagoDaFatura(c.visa, c.venc) === 50000
+    && c.a.dom.porId('folha-form').hidden === true,
+    String(c.a.D.pagoDaFatura(c.visa, c.venc)));
+
+  c = cenarioDePagamento();
+  c.a.D.pagarFatura(c.visa, c.cc, c.venc, '2026-03-12', 20000);
+  abrirPagamento(c.a);
+  const prosa = limpo(c.a.dom.porId('folha-form-corpo').innerHTML);
+  checar('fatura parcialmente paga: campo, botao e texto dizem o restante',
+    campoPagar(c.a) === '300,00' && botaoPagar(c.a) === 'Pagar R$ 300,00'
+    && /faltam R\$ 300,00 de R\$ 500,00/.test(prosa),
+    `${campoPagar(c.a)} | ${botaoPagar(c.a)} | ${prosa}`);
+  c.a.dom.digitar('pagar-valor', '120,50');
+  checar('o botao diz quanto vai sair: o texto acompanha o campo',
+    botaoPagar(c.a) === 'Pagar R$ 120,50', botaoPagar(c.a));
+  c.a.dom.digitar('pagar-valor', '');
+  checar('campo sem valor: o botao nao promete cifra nenhuma',
+    botaoPagar(c.a) === 'Pagar', botaoPagar(c.a));
+  c.a.dom.digitar('pagar-valor', '100,00');
+  c.a.dom.clicar('pagar-confirmar');
+  const abertas = c.a.D.faturasEmAberto(c.visa);
+  checar('pagar menos que o restante deixa a fatura em aberto com a diferenca',
+    abertas.length === 1 && abertas[0].restante === 20000
+    && c.a.D.pagoDaFatura(c.visa, c.venc) === 30000, JSON.stringify(abertas));
+
+  // Vazio e lixo entram junto: sem a recusa, "nenhum valor" pagaria o restante.
+  for (const ruim of ['0', '', 'abc']) {
+    c = cenarioDePagamento();
+    abrirPagamento(c.a);
+    c.a.dom.digitar('pagar-valor', ruim);
+    c.a.dom.clicar('pagar-confirmar');
+    checar(`valor "${ruim}" e recusado com mensagem e a folha nao fecha`,
+      /valor maior que zero/.test(erroDoPagamento(c.a))
+      && c.a.dom.porId('folha-form').hidden === false
+      && c.a.D.pagoDaFatura(c.visa, c.venc) === 0,
+      `${erroDoPagamento(c.a)} | pago ${c.a.D.pagoDaFatura(c.visa, c.venc)}`);
+  }
+
+  testarFaturaQueMudaComAFolhaAberta();
+}
+
+/* A outra aba é outra carga sobre o mesmo armazenamento. O `storage` não é
+   disparado de propósito: a aba congelada não o recebe, e a folha tem de
+   perceber a mudança sozinha na hora de pagar. */
+function testarFaturaQueMudaComAFolhaAberta() {
+  grupo('pagar fatura: a cifra mudou com a folha aberta');
+  const duas = () => {
+    const armazenamento = armazenamentoFalso();
+    const c = cenarioDePagamento(armazenamento);
+    abrirPagamento(c.a);
+    return { ...c, outra: carregarApp({ hoje: '2026-03-12', armazenamento }) };
+  };
+  const comprar = (d) => d.outra.D.registrar({ tipo: 'gasto', valorCentavos: 15000,
+    categoria: 'lazer', descricao: 'show', data: '2026-03-06', contaId: d.visa });
+  const pago = (d) => { d.a.D.recarregar(); return d.a.D.pagoDaFatura(d.visa, d.venc); };
+
+  let d = duas();
+  d.a.dom.digitar('pagar-origem', d.din);
+  comprar(d);
+  d.a.dom.clicar('pagar-confirmar');
+  checar('compra na outra aba: o primeiro toque nao paga',
+    pago(d) === 0 && d.a.dom.porId('folha-form').hidden === false, String(pago(d)));
+  /* So a frase: o innerHTML inteiro tambem tem o rotulo do botao, que ja
+     satisfazia a checagem sozinho. */
+  const frase = limpo((d.a.dom.porId('folha-form-corpo').innerHTML
+    .match(/<p class="form-dica">Fatura do [\s\S]*?<\/p>/) || [''])[0]);
+  checar('a folha e redesenhada com a cifra nova',
+    campoPagar(d.a) === '650,00' && botaoPagar(d.a) === 'Pagar R$ 650,00'
+    && frase.includes('R$ 650,00'),
+    `${campoPagar(d.a)} | ${botaoPagar(d.a)} | ${frase}`);
+  checar('e diz por que nao pagou', /mudou/.test(erroDoPagamento(d.a))
+    && d.a.dom.porId('pagar-erro').hidden === false, erroDoPagamento(d.a));
+  checar('a conta escolhida e o saldo dela continuam',
+    String(d.a.dom.porId('pagar-origem').value) === String(d.din)
+    && String(d.a.dom.porId('pagar-saldo').textContent).includes('Carteira'),
+    String(d.a.dom.porId('pagar-saldo').textContent));
+  d.a.dom.clicar('pagar-confirmar');
+  checar('o segundo toque paga a cifra nova, da conta escolhida',
+    pago(d) === 65000 && d.a.D.saldoConta(d.din) === 35000, String(pago(d)));
+
+  d = duas();
+  d.a.dom.digitar('pagar-valor', '100,00');
+  comprar(d);
+  d.a.dom.clicar('pagar-confirmar');
+  checar('valor que a pessoa digitou sobrevive ao redesenho, sem pagar',
+    pago(d) === 0 && campoPagar(d.a) === '100,00'
+    && botaoPagar(d.a) === 'Pagar R$ 100,00',
+    `${campoPagar(d.a)} | ${botaoPagar(d.a)}`);
+  d.a.dom.clicar('pagar-confirmar');
+  checar('e o segundo toque paga o digitado', pago(d) === 10000, String(pago(d)));
+
+  d = duas();
+  d.outra.D.pagarFatura(d.visa, d.cc, d.venc, '2026-03-12', 20000);
+  d.a.dom.clicar('pagar-confirmar');
+  checar('pagamento parcial na outra aba: redesenha com o que sobrou',
+    pago(d) === 20000 && campoPagar(d.a) === '300,00'
+    && botaoPagar(d.a) === 'Pagar R$ 300,00', `${pago(d)} | ${campoPagar(d.a)}`);
+
+  d = duas();
+  d.outra.D.pagarFatura(d.visa, d.cc, d.venc, '2026-03-12');
+  d.a.dom.clicar('pagar-confirmar');
+  checar('quitada na outra aba: diz que ja foi paga e nao paga de novo',
+    pago(d) === 50000 && /já foi paga/.test(erroDoPagamento(d.a)), erroDoPagamento(d.a));
+}
+
 /* Cartao cujo id tem aspas, como um backup editado a mao traz. O saneamento
    nao mexe em id que serve, entao o atributo do botao Pagar e o unico lugar
    onde ele pode ser cortado — e cortado o botao paga OUTRO cartao, ou nenhum.
@@ -1913,29 +2084,28 @@ function testarRecusasNaFolha() {
   const [id] = a.D.registrar({ tipo: 'gasto', valorCentavos: 3000,
     categoria: 'mercado', descricao: 'feira', data: '2026-03-15', contaId: ct });
   a.renderizar();
-  const antes = copia(a, id);
 
   abrirLinha(a, 'feira');
   a.dom.digitar('edit-descricao', 'outra coisa');
-  a.dom.digitar('edit-data', '2026-03-04');    // cairia na fatura ja paga
+  a.dom.digitar('edit-data', '2026-03-04');    // cai na fatura ja paga
   a.dom.clicar('edit-salvar');
-  checar('mover para fatura paga mostra o motivo',
-    /fatura de 2026-03-17 já foi paga/.test(erroDaFolha(a)), erroDaFolha(a));
-  checar('a folha continua aberta', a.dom.porId('folha-form').hidden === false);
-  checar('nada foi gravado', copia(a, id) === antes, copia(a, id));
+  checar('mover para fatura paga agora reabre',
+    a.D.obterLancamento(id).faturaEm === '2026-03-17'
+    && a.D.restanteDaFatura(ct, '2026-03-17') === 3000, erroDaFolha(a));
 
-  a.dom.digitar('edit-data', '2026-03-15');
+  abrirLinha(a, 'outra coisa');
+  const depois = copia(a, id);
   for (const ruim of ['0', '', 'abc']) {
     a.dom.digitar('edit-valor', ruim);
     a.dom.clicar('edit-salvar');
     checar(`valor "${ruim}" e recusado em portugues`,
       /valor maior que zero/.test(erroDaFolha(a))
-      && copia(a, id) === antes, erroDaFolha(a));
+      && copia(a, id) === depois, erroDaFolha(a));
   }
 }
 
 function testarFaturaPagaNaFolha() {
-  grupo('compra de fatura ja paga: so descricao e categoria');
+  grupo('compra de fatura ja paga: data e conta travadas, valor so sobe');
   const a = carregarApp({ hoje: '2026-03-20' });
   const cc = a.D.criarConta({ nome: 'Nubank', tipo: 'corrente' });
   const ct = a.D.criarConta({ nome: 'Visa', tipo: 'cartao',
@@ -1947,11 +2117,13 @@ function testarFaturaPagaNaFolha() {
   const chamadas = espiarEditar(a);
 
   abrirLinha(a, 'tenis');
-  checar('fatura paga: valor, data e conta travados',
-    ['edit-valor', 'edit-data', 'edit-conta']
-      .every((c) => a.dom.porId(c).disabled === true));
+  checar('fatura paga: data e conta travados, valor nao',
+    a.dom.porId('edit-data').disabled === true
+    && a.dom.porId('edit-conta').disabled === true
+    && a.dom.porId('edit-valor').disabled !== true);
   checar('a folha diz que a fatura ja foi paga',
-    /fatura já foi paga/.test(limpo(a.dom.porId('folha-form-corpo').innerHTML)));
+    /fatura já foi paga.*apague o pagamento/.test(
+      limpo(a.dom.porId('folha-form-corpo').innerHTML).replace(/\s+/g, ' ')));
   a.dom.digitar('edit-descricao', 'tenis azul');
   a.dom.digitar('edit-categoria', 'lazer');
   a.dom.clicar('edit-salvar');
@@ -1960,6 +2132,33 @@ function testarFaturaPagaNaFolha() {
     && a.D.obterLancamento(id).categoria === 'lazer', erroDaFolha(a));
   checar('e so essas duas chaves saem da folha',
     chamadas[0] === 'categoria,descricao', chamadas[0]);
+
+  abrirLinha(a, 'tenis azul');
+  const antes = copia(a, id);
+  a.dom.digitar('edit-valor', '199,99');
+  a.dom.clicar('edit-salvar');
+  checar('fatura paga: baixar o valor e recusado',
+    /apague o pagamento/.test(erroDaFolha(a)) && copia(a, id) === antes,
+    erroDaFolha(a));
+  checar('a folha continua aberta na recusa',
+    a.dom.porId('folha-form').hidden === false);
+
+  // Data e conta estao travadas na folha; a recusa de verdade e a do editar.
+  const motivo = (campos) => {
+    try { a.D.editar(id, campos); return ''; } catch (e) { return e.message; }
+  };
+  checar('fatura paga: mudar para outro vencimento e recusado',
+    /apague o pagamento/.test(motivo({ data: '2026-03-15' }))
+    && copia(a, id) === antes, copia(a, id));
+  checar('fatura paga: mudar a conta e recusado',
+    /apague o pagamento/.test(motivo({ contaId: cc }))
+    && copia(a, id) === antes, copia(a, id));
+
+  a.dom.digitar('edit-valor', '250,00');
+  a.dom.clicar('edit-salvar');
+  checar('fatura paga: aumentar o valor agora reabre',
+    a.D.obterLancamento(id).valorCentavos === 25000
+    && a.D.restanteDaFatura(ct, '2026-03-17') === 5000, erroDaFolha(a));
 }
 
 function testarParcelaNaFolha() {
@@ -3044,6 +3243,8 @@ async function main() {
   testarNaoRegrediu();
   testarDirecaoConfianca();
   testarPagarCom();
+  testarFaturaParcialNaTela();
+  testarValorDaFatura();
   testarPagarFaturaDeIdTorto();
   testarChipDeContaComAspas();
   testarArquivarContaComAspas();

@@ -910,9 +910,11 @@ function testarCromo() {
   /* v18: o ouvinte de `storage` e o formulário de orçamentos que só salva o
      que foi mexido. Com o app.js velho em cache, a aba parada continuaria
      apagando o limite definido na outra. O v19 são a chave que some sem
-     levar o acervo junto e a releitura na volta à tela. */
-  checar('cache na versão v19 ou acima',
-    /gastos-v(19|[2-9]\d|\d{3,})'/.test(sw), sw.match(/gastos-v\d+/));
+     levar o acervo junto e a releitura na volta à tela. O v20 é o campo de
+     valor da fatura: com o app.js velho o botão seguiria prometendo o total
+     e tirando só o restante. */
+  checar('cache na versão v20 ou acima',
+    /gastos-v([2-9]\d|\d{3,})'/.test(sw), sw.match(/gastos-v\d+/));
 
   /* O piso de toque do botão de transferir é checado no laço tabelado de
      testarAchadosDaRevisao, junto com os outros alvos novos. Aqui fica só o que

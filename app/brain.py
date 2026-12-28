@@ -329,10 +329,14 @@ def _faturas(usuario_id: int, hoje: date | None = None) -> str:
         partes.append(f"💳 *{c['nome']}*")
         for f in abertas:
             vence = date.fromisoformat(f["fatura_em"])
-            partes.append(
+            linha = (
                 f"    vence {data_extenso(vence, hoje)}: {brl(f['total'])}"
                 f" · {f['qtd']} compra(s)"
             )
+            # Só com pagamento parcial: "faltam 500 de 500" é ruído.
+            if f["restante"] < f["total"]:
+                linha += f" · faltam {brl(f['restante'])}"
+            partes.append(linha)
         partes.append("")
 
     if achou:

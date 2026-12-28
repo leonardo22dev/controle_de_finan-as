@@ -89,7 +89,7 @@ node tests\test_pwa_fluxo.js   # fluxo real: toque e frase -> lançamento
 node tests\test_icones.js      # moldura dos ícones, traços colados, categoria sem ícone
 ```
 
-São **2077 checagens** no total — 394 em Python, 1683 em JS. Todas rodam offline,
+São **2153 checagens** no total — 421 em Python, 1732 em JS. Todas rodam offline,
 sem chave de API.
 
 `test_pwa_fluxo.js` carrega o `app.js` e o `index.html` **de verdade** num DOM
@@ -334,6 +334,12 @@ qual, com o ano quando o parcelamento cruza o fim do ano.
 Sem cartão cadastrado, o app **avisa** em vez de registrar em silêncio no lugar
 errado. Pagar a fatura é um botão no cartão de faturas — e é uma transferência,
 não uma despesa nova (as compras já foram contadas nas categorias delas).
+A folha vem com o que falta pagar e aceita outro valor; o que sobrar continua
+em aberto.
+
+**Quem está atualizando:** fatura que constava paga com valor insuficiente
+passa a aparecer em aberto com o restante. Nenhum dado se perdeu — o cálculo é
+que ficou honesto.
 
 ### Sobre o gráfico
 
@@ -513,8 +519,10 @@ Só alertas proativos fora da janela são cobrados.
 - **Sincronizar o app com o bot.** Hoje são dois acervos separados (ver "As duas
   metades"). Exige servidor — o mesmo trabalho de login e conta de usuário.
 - **Corrigir transferência ou pagamento de fatura no app.** Esses dois não se
-  corrigem: apague e refaça (apagar o pagamento reabre a fatura). Numa parcela,
-  ou numa compra de fatura já paga, só dá para mudar descrição e categoria.
+  corrigem: apague e refaça (apagar o pagamento reabre a fatura). Numa parcela
+  só dá para mudar descrição e categoria; numa compra de fatura já paga, data e
+  conta não mudam e o valor pode aumentar, mas não dá para tirar dinheiro de uma
+  fatura que já tem pagamento.
 - **Login, conta de usuário e cobrança.** O núcleo já isola tudo por
   `usuario_id` e toda consulta é feita no escopo do dono, mas não há
   autenticação: hoje o identificador é o número de telefone, sem prova. É o
