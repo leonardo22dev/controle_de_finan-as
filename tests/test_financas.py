@@ -824,6 +824,77 @@ def testar_quitacao_por_valor() -> None:
         checar("o bot diz quanto falta na fatura parcialmente paga",
                "R$ 500,00" in r and "faltam R$ 300,00" in r, r)
 
+        # Corrigir compra: o devido nao pode encolher abaixo do que ja foi pago.
+        def compra_de(c):
+            return db.itens_fatura(c[0], c[2], venc)[0]["id"]
+
+        def corrigir(c, alvo, **campos):
+            try:
+                lancamentos.editar(c[0], alvo, **campos)
+            except ValueError as erro:
+                return str(erro)
+            return ""
+
+        def retrato(c, alvo):
+            return dict(db.obter_lancamento(alvo, c[0]))
+
+        # Paga 500, chega compra de 70 (reabre) e tenta tirar da de 500.
+        def reaberta():
+            c = montar()
+            alvo = compra_de(c)
+            pagar(c)
+            comprar(c, 7000, 8)
+            return c, alvo
+
+        for rotulo, campos in (
+            ("baixando o valor", lambda c: {"valor_centavos": 10000}),
+            ("mudando a data para outro vencimento",
+             lambda c: {"ocorrido_em": date(2026, 3, 15)}),
+            ("mudando a conta", lambda c: {"conta_id": c[1]}),
+            # Mesmo vencimento: so a troca de conta denuncia a saida.
+            ("mudando para outro cartao de mesmo vencimento",
+             lambda c: {"conta_id": db.criar_conta(
+                 c[0], "Gemeo", "cartao",
+                 dia_fechamento=10, dia_vencimento=17)}),
+        ):
+            c, alvo = reaberta()
+            antes = retrato(c, alvo)
+            msg = corrigir(c, alvo, **campos(c))
+            checar(f"fatura reaberta: o pago nao passa do devido, {rotulo}",
+                   "apague o pagamento" in msg and retrato(c, alvo) == antes,
+                   msg or "aceitou")
+
+        # 1000 devidos, 200 pagos: baixar de 500 para 300 ainda cabe.
+        c = montar()
+        alvo = compra_de(c)
+        comprar(c, 50000, 8)
+        pagar(c, 20000)
+        msg = corrigir(c, alvo, valor_centavos=30000)
+        checar("com folga, baixar o valor passa",
+               msg == "" and resta(c) == 60000, msg or str(resta(c)))
+
+        c = montar()
+        alvo = compra_de(c)
+        pagar(c, 20000)
+        msg = corrigir(c, alvo, valor_centavos=19999)
+        checar("paga em parte: baixar abaixo do pago e recusado",
+               "apague o pagamento" in msg, msg or "aceitou")
+        msg = corrigir(c, alvo, valor_centavos=20000)
+        checar("paga em parte: baixar ate o pago passa",
+               msg == "" and paga(c) is True, msg)
+
+        # Pagar a mais e permitido; o que nao diminui o devido segue passando.
+        c = montar()
+        alvo = compra_de(c)
+        pagar(c, 60000)
+        msg = corrigir(c, alvo, descricao="feira")
+        checar("paga a mais: descricao grava", msg == "", msg)
+        msg = corrigir(c, alvo, valor_centavos=55000)
+        checar("paga a mais: subir o valor passa", msg == "", msg)
+        msg = corrigir(c, alvo, valor_centavos=40000)
+        checar("paga a mais: baixar e recusado",
+               "apague o pagamento" in msg, msg or "aceitou")
+
 
 def testar_recorrencias() -> None:
     print(NL + "[contas fixas]")

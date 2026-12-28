@@ -306,6 +306,26 @@ def editar(
                     conta["dia_vencimento"],
                 ).isoformat()
 
+    # Encolher o devido abaixo do que já foi pago, não: a sobra não é modelada
+    # e o dinheiro sumiria dos registros. O teste não é "está coberta" porque
+    # uma compra nova reabre a fatura sem devolver o pagamento. Só conta o que
+    # diminui o devido: pagar a mais é permitido, e a sobra que já existe não
+    # pode travar a descrição. A conta é comparada à parte porque dois cartões
+    # podem vencer no mesmo dia, e aí a `fatura_em` não muda.
+    if atual["tipo"] == "gasto" and atual["fatura_em"]:
+        sai = any(
+            chave in campos and campos[chave] != atual[chave]
+            for chave in ("fatura_em", "conta_id")
+        )
+        fica = 0 if sai else campos.get("valor_centavos", atual["valor_centavos"])
+        fatura = (usuario_id, atual["conta_id"], atual["fatura_em"])
+        devido = db.total_fatura(*fatura) - atual["valor_centavos"] + fica
+        if fica < atual["valor_centavos"] and db.pago_da_fatura(*fatura) > devido:
+            raise ValueError(
+                "essa fatura já tem pagamento: apague o pagamento antes de tirar "
+                "dinheiro dela"
+            )
+
     return db.atualizar_lancamento(lancamento_id, usuario_id, campos)
 
 
