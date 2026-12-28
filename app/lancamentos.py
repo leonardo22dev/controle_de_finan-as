@@ -130,8 +130,11 @@ def pagar_fatura(
     conta_origem_id: int,
     fatura_em: str,
     ocorrido_em: date,
+    valor_centavos: int | None = None,
 ) -> int:
     """Quita uma fatura: transferência da conta de origem para o cartão.
+
+    Sem `valor_centavos`, paga o que falta.
 
     Pagar a fatura **não é uma despesa nova** — as compras já foram lançadas
     nas suas categorias. Se o pagamento virasse um gasto, todo mês seria
@@ -143,17 +146,21 @@ def pagar_fatura(
     if cartao["tipo"] != "cartao":
         raise ValueError(f"a conta {cartao['nome']!r} não é um cartão de crédito")
 
-    # Pagar duas vezes tiraria dinheiro da conta sem quitar nada.
+    # Sem nada faltando, outro pagamento tiraria dinheiro sem quitar nada.
     if db.fatura_paga(usuario_id, cartao_id, fatura_em):
         raise ValueError(f"a fatura de {fatura_em} já foi paga")
 
-    total = db.total_fatura(usuario_id, cartao_id, fatura_em)
-    if total <= 0:
+    if db.total_fatura(usuario_id, cartao_id, fatura_em) <= 0:
         raise ValueError(f"não há fatura com vencimento em {fatura_em} para pagar")
+
+    # `is None` e não `or`: zero informado tem de ser recusado, não virar o
+    # restante.
+    if valor_centavos is None:
+        valor_centavos = db.restante_da_fatura(usuario_id, cartao_id, fatura_em)
 
     return transferir(
         usuario_id,
-        total,
+        valor_centavos,
         conta_origem_id,
         cartao_id,
         ocorrido_em,

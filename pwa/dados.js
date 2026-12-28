@@ -870,13 +870,28 @@
         .sort((a, b) => (a.data === b.data ? a.id - b.id : a.data.localeCompare(b.data)));
     }
 
-    /* Uma fatura está paga quando existe transferência PARA o cartão com a
-       mesma data de vencimento — é assim que o pagamento fica amarrado à
-       fatura que ele quita, e não a um mês qualquer. */
+    /* Pagamento é a transferência PARA o cartão com a mesma data de vencimento —
+       é assim que ele fica amarrado à fatura que quita, e não a um mês
+       qualquer. Soma todos porque dá para pagar em pedaços. */
+    function pagoDaFatura(contaId, faturaEm) {
+      return dados.lancamentos
+        .filter((l) => l.tipo === 'transferencia'
+          && String(l.contaDestinoId) === String(contaId)
+          && l.faturaEm === faturaEm)
+        .reduce((s, l) => s + l.valorCentavos, 0);
+    }
+
+    /* Pagar a mais não vira troco: sem o max, a tela mostraria dívida negativa. */
+    function restanteDaFatura(contaId, faturaEm) {
+      return Math.max(0, totalFatura(contaId, faturaEm) - pagoDaFatura(contaId, faturaEm));
+    }
+
+    /* Paga é quando o dinheiro cobre, não quando existe um pagamento qualquer.
+       O total > 0 importa: "coberta" com total zero não afirma nada, e uma
+       fatura sem compra passaria por paga. */
     function faturaPaga(contaId, faturaEm) {
-      return dados.lancamentos.some((l) => l.tipo === 'transferencia'
-        && String(l.contaDestinoId) === String(contaId)
-        && l.faturaEm === faturaEm);
+      const total = totalFatura(contaId, faturaEm);
+      return total > 0 && pagoDaFatura(contaId, faturaEm) >= total;
     }
 
     function faturasEmAberto(contaId) {
@@ -898,24 +913,24 @@
 
     /* Quita uma fatura. Pagar NÃO é despesa nova: as compras já foram lançadas
        nas suas categorias; se o pagamento virasse gasto, contaria em dobro. */
-    function pagarFatura(cartaoId, origemId, faturaEm, data) {
+    function pagarFatura(cartaoId, origemId, faturaEm, data, valorCentavos) {
       return comDadosFrescos(() => {
         const cartao = obterConta(cartaoId);
         if (!cartao) throw new Error('cartão não encontrado');
         if (cartao.tipo !== 'cartao') {
           throw new Error(`a conta ${cartao.nome} não é um cartão de crédito`);
         }
-        // Pagar duas vezes tiraria dinheiro da conta sem quitar nada.
+        // Sem nada faltando, outro pagamento tiraria dinheiro sem quitar nada.
         if (faturaPaga(cartaoId, faturaEm)) {
           throw new Error(`a fatura de ${faturaEm} já foi paga`);
         }
-        const totalDaFatura = totalFatura(cartaoId, faturaEm);
-        if (totalDaFatura <= 0) {
+        if (totalFatura(cartaoId, faturaEm) <= 0) {
           throw new Error(`não há fatura com vencimento em ${faturaEm} para pagar`);
         }
 
+        // ?? e não ||: zero informado tem de ser recusado, não virar o restante.
         return transferir({
-          valorCentavos: totalDaFatura,
+          valorCentavos: valorCentavos ?? restanteDaFatura(cartaoId, faturaEm),
           origemId,
           destinoId: cartaoId,
           data,
@@ -1040,7 +1055,8 @@
       // consultas
       total, porCategoria, doIntervalo, categoriasMaisUsadas, ORDEM_PADRAO,
       // cartão
-      totalFatura, itensFatura, faturaPaga, faturasEmAberto, pagarFatura,
+      totalFatura, itensFatura, pagoDaFatura, restanteDaFatura, faturaPaga, faturasEmAberto,
+      pagarFatura,
       // orçamento
       orcamentos, definirOrcamento, removerOrcamento, situacaoOrcamento,
       // estado

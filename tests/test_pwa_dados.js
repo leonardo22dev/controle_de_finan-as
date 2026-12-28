@@ -679,6 +679,100 @@ function testarFatura() {
   checar('recusa pagar fatura vazia', erro);
 }
 
+/* Espelha testar_quitacao_por_valor: "paga" é cobrir o total, não existir
+   um pagamento. */
+function testarQuitacaoPorValor() {
+  grupo('fatura: quitação por valor');
+  const VENC = '2026-03-17';
+
+  // Uma compra de R$ 500,00 na fatura, salvo no caso que pede fatura vazia.
+  const montar = (comCompra = true) => {
+    const c = cenario();
+    if (comCompra) {
+      c.D.registrar({ tipo: 'gasto', valorCentavos: 50000, categoria: 'compras',
+        descricao: 'geladeira', data: '2026-03-05', contaId: c.cartao });
+    }
+    return c;
+  };
+  /* Transferência direta para montar o "já pago": não depende de pagarFatura,
+     que é justamente o que está sendo testado. */
+  const transferirPara = (c, valorCentavos, faturaEm = VENC) => c.D.transferir({
+    valorCentavos, origemId: c.cc, destinoId: c.cartao, data: '2026-03-15', faturaEm,
+  });
+  const paga = (c) => c.D.faturaPaga(c.cartao, VENC);
+  const resta = (c) => c.D.restanteDaFatura(c.cartao, VENC);
+  const pago = (c) => c.D.pagoDaFatura(c.cartao, VENC);
+  const pagar = (c, valor) => c.D.pagarFatura(c.cartao, c.cc, VENC, '2026-03-17', valor);
+  const recusa = (fn) => {
+    try { fn(); return ''; } catch (e) { return e.message; }
+  };
+
+  let c = montar();
+  transferirPara(c, 25000);
+  checar('fatura paga pela metade não está paga',
+    paga(c) === false && resta(c) === 25000, `${paga(c)} / ${resta(c)}`);
+
+  c = montar();
+  transferirPara(c, 50000);
+  checar('fatura paga por inteiro está paga',
+    paga(c) === true && resta(c) === 0, `${paga(c)} / ${resta(c)}`);
+
+  c = montar();
+  transferirPara(c, 20000);
+  const depoisDaPrimeira = paga(c);
+  transferirPara(c, 30000);
+  checar('dois pagamentos parciais que somam o total quitam',
+    depoisDaPrimeira === false && paga(c) === true && pago(c) === 50000,
+    `${depoisDaPrimeira} -> ${paga(c)} / ${pago(c)}`);
+
+  c = montar();
+  pagar(c, 60000);
+  checar('pagamento acima do restante cobre e não vira troco',
+    paga(c) === true && resta(c) === 0 && pago(c) === 60000,
+    `${paga(c)} / ${resta(c)} / ${pago(c)}`);
+
+  c = montar(false);
+  transferirPara(c, 10000);
+  checar('fatura sem compra não está paga', paga(c) === false, String(paga(c)));
+
+  c = montar();
+  transferirPara(c, 50000, null);
+  checar('transferência sem faturaEm não conta como pagamento',
+    pago(c) === 0 && paga(c) === false
+    && c.D.faturasEmAberto(c.cartao).some((f) => f.faturaEm === VENC),
+    `${pago(c)} / ${paga(c)}`);
+
+  c = montar();
+  transferirPara(c, 20000);
+  const antesDeQuitar = paga(c);
+  const idResto = pagar(c);
+  const resto = c.D.obterLancamento(idResto);
+  checar('pagar sem valor paga o restante',
+    antesDeQuitar === false && resto.valorCentavos === 30000
+    && resto.faturaEm === VENC && paga(c) === true,
+    `${antesDeQuitar} / ${resto.valorCentavos} / ${paga(c)}`);
+
+  const qtdAntes = c.D.estado().lancamentos.length;
+  const msgDupla = recusa(() => pagar(c));
+  checar('pagar de novo uma fatura já coberta é recusado',
+    /já foi paga/.test(msgDupla) && c.D.estado().lancamentos.length === qtdAntes,
+    msgDupla);
+
+  c = montar();
+  const idParcial = pagar(c, 20000);
+  checar('pagar com valor informado registra esse valor',
+    c.D.obterLancamento(idParcial).valorCentavos === 20000 && resta(c) === 30000,
+    `${c.D.obterLancamento(idParcial).valorCentavos} / ${resta(c)}`);
+
+  c = montar();
+  const antes = c.D.estado().lancamentos.length;
+  const msgs = [0, -100].map((v) => recusa(() => pagar(c, v)));
+  checar('valor zero ou negativo é recusado',
+    msgs.every((m) => /maior que zero/.test(m))
+    && c.D.estado().lancamentos.length === antes,
+    JSON.stringify(msgs));
+}
+
 function testarApagar() {
   grupo('apagar');
   const { D, cc, cartao } = cenario();
@@ -1921,6 +2015,7 @@ function main() {
   testarCartaoEParcelas();
   testarSaldoETransferencia();
   testarFatura();
+  testarQuitacaoPorValor();
   testarApagar();
   testarOrcamento();
   testarCategoriasMaisUsadas();

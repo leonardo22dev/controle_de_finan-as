@@ -591,18 +591,35 @@ def itens_fatura(
         ).fetchall()
 
 
-def fatura_paga(usuario_id: int, conta_id: int, fatura_em: str) -> bool:
-    """Uma fatura está paga quando existe transferência PARA o cartão com a
-    mesma data de vencimento — é assim que o pagamento fica amarrado à fatura
-    que ele quita, e não a um mês qualquer."""
+def pago_da_fatura(usuario_id: int, conta_id: int, fatura_em: str) -> int:
+    """Pagamento é a transferência PARA o cartão com a mesma data de vencimento
+    — é assim que ele fica amarrado à fatura que quita, e não a um mês
+    qualquer. Soma todos porque dá para pagar em pedaços."""
     with conectar() as conn:
-        linha = conn.execute(
-            "SELECT 1 FROM lancamentos"
+        return _soma(
+            conn,
+            "SELECT SUM(valor_centavos) FROM lancamentos"
             " WHERE usuario_id = ? AND conta_destino_id = ? AND fatura_em = ?"
-            "   AND tipo = 'transferencia' LIMIT 1",
+            "   AND tipo = 'transferencia'",
             (usuario_id, conta_id, fatura_em),
-        ).fetchone()
-        return linha is not None
+        )
+
+
+def restante_da_fatura(usuario_id: int, conta_id: int, fatura_em: str) -> int:
+    """Quanto falta. Pagar a mais não vira troco: sem o max, sairia dívida
+    negativa."""
+    return max(0, total_fatura(usuario_id, conta_id, fatura_em)
+               - pago_da_fatura(usuario_id, conta_id, fatura_em))
+
+
+def fatura_paga(usuario_id: int, conta_id: int, fatura_em: str) -> bool:
+    """Paga é quando o dinheiro cobre, não quando existe um pagamento qualquer.
+
+    O `total > 0` importa: "coberta" com total zero não afirma nada, e uma
+    fatura sem compra passaria por paga.
+    """
+    total = total_fatura(usuario_id, conta_id, fatura_em)
+    return total > 0 and pago_da_fatura(usuario_id, conta_id, fatura_em) >= total
 
 
 def faturas_em_aberto(usuario_id: int, conta_id: int) -> list[sqlite3.Row]:

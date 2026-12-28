@@ -663,6 +663,120 @@ def testar_corrigir_pagamento_de_fatura() -> None:
                str(db.obter_lancamento(pid, uid)["fatura_em"]))
 
 
+def testar_quitacao_por_valor() -> None:
+    """Espelha testarQuitacaoPorValor: "paga" é cobrir o total, não existir
+    um pagamento."""
+    print(NL + "[fatura: quitacao por valor]")
+    venc = "2026-03-17"
+
+    with tempfile.TemporaryDirectory() as tmp:
+        def montar(com_compra=True):
+            # Banco novo por caso: um pagamento de um caso nao pode cobrir outro.
+            pasta = tempfile.mkdtemp(dir=tmp)
+            uid, cc, cartao = _cenario(pasta)
+            if com_compra:
+                lancamentos.registrar(uid, "gasto", 50000, "compras",
+                                      "geladeira", date(2026, 3, 5),
+                                      conta_id=cartao)
+            return uid, cc, cartao
+
+        # Transferencia direta para montar o "ja pago": nao depende de
+        # pagar_fatura, que e justamente o que esta sendo testado.
+        def transferir_para(c, valor, fatura_em=venc):
+            uid, cc, cartao = c
+            return lancamentos.transferir(uid, valor, cc, cartao,
+                                          date(2026, 3, 15),
+                                          fatura_em=fatura_em)
+
+        def paga(c):
+            return db.fatura_paga(c[0], c[2], venc)
+
+        def resta(c):
+            return db.restante_da_fatura(c[0], c[2], venc)
+
+        def pago(c):
+            return db.pago_da_fatura(c[0], c[2], venc)
+
+        def pagar(c, valor=None):
+            uid, cc, cartao = c
+            return lancamentos.pagar_fatura(uid, cartao, cc, venc,
+                                            date(2026, 3, 17),
+                                            valor_centavos=valor)
+
+        def recusa(c, valor=None):
+            try:
+                pagar(c, valor)
+            except ValueError as erro:
+                return str(erro)
+            return ""
+
+        c = montar()
+        transferir_para(c, 25000)
+        checar("fatura paga pela metade não está paga",
+               paga(c) is False and resta(c) == 25000,
+               f"{paga(c)} / {resta(c)}")
+
+        c = montar()
+        transferir_para(c, 50000)
+        checar("fatura paga por inteiro está paga",
+               paga(c) is True and resta(c) == 0, f"{paga(c)} / {resta(c)}")
+
+        c = montar()
+        transferir_para(c, 20000)
+        depois_da_primeira = paga(c)
+        transferir_para(c, 30000)
+        checar("dois pagamentos parciais que somam o total quitam",
+               depois_da_primeira is False and paga(c) is True
+               and pago(c) == 50000,
+               f"{depois_da_primeira} -> {paga(c)} / {pago(c)}")
+
+        c = montar()
+        pagar(c, 60000)
+        checar("pagamento acima do restante cobre e não vira troco",
+               paga(c) is True and resta(c) == 0 and pago(c) == 60000,
+               f"{paga(c)} / {resta(c)} / {pago(c)}")
+
+        c = montar(com_compra=False)
+        transferir_para(c, 10000)
+        checar("fatura sem compra não está paga", paga(c) is False,
+               str(paga(c)))
+
+        c = montar()
+        transferir_para(c, 50000, fatura_em=None)
+        abertas = [f["fatura_em"] for f in db.faturas_em_aberto(c[0], c[2])]
+        checar("transferência sem faturaEm não conta como pagamento",
+               pago(c) == 0 and paga(c) is False and venc in abertas,
+               f"{pago(c)} / {paga(c)} / {abertas}")
+
+        c = montar()
+        transferir_para(c, 20000)
+        antes_de_quitar = paga(c)
+        resto = db.obter_lancamento(pagar(c), c[0])
+        checar("pagar sem valor paga o restante",
+               antes_de_quitar is False and resto["valor_centavos"] == 30000
+               and resto["fatura_em"] == venc and paga(c) is True,
+               f"{antes_de_quitar} / {resto['valor_centavos']} / {paga(c)}")
+
+        saldo_antes = db.saldo_conta(c[1], c[0])
+        msg = recusa(c)
+        checar("pagar de novo uma fatura já coberta é recusado",
+               "já foi paga" in msg
+               and db.saldo_conta(c[1], c[0]) == saldo_antes, msg)
+
+        c = montar()
+        parcial = db.obter_lancamento(pagar(c, 20000), c[0])
+        checar("pagar com valor informado registra esse valor",
+               parcial["valor_centavos"] == 20000 and resta(c) == 30000,
+               f"{parcial['valor_centavos']} / {resta(c)}")
+
+        c = montar()
+        saldo_antes = db.saldo_conta(c[1], c[0])
+        msgs = [recusa(c, v) for v in (0, -100)]
+        checar("valor zero ou negativo é recusado",
+               all("maior que zero" in m for m in msgs)
+               and db.saldo_conta(c[1], c[0]) == saldo_antes, str(msgs))
+
+
 def testar_recorrencias() -> None:
     print(NL + "[contas fixas]")
     with tempfile.TemporaryDirectory() as tmp:
@@ -1387,6 +1501,7 @@ def main() -> int:
     testar_fatura_e_pagamento()
     testar_faturas_em_aberto()
     testar_corrigir_pagamento_de_fatura()
+    testar_quitacao_por_valor()
     testar_recorrencias()
     testar_recorrencia_apos_falha()
     testar_recorrencia_dia_curto()
