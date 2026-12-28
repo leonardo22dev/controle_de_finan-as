@@ -98,7 +98,10 @@ def transferir(
     Transferência não é gasto nem receita. Os relatórios filtram por
     `tipo = 'gasto'`, então ela nunca polui o resumo por categoria.
     """
-    if valor_centavos <= 0:
+    # Aqui, e nao em `pagar_fatura`, para valer para todo chamador. Um float
+    # gravado faz `fmt.brl` estourar em /fatura, /ultimos e na confirmacao ate
+    # alguem consertar a linha na mao; o PWA ja recusa do mesmo jeito.
+    if not isinstance(valor_centavos, int) or valor_centavos <= 0:
         raise ValueError("valor da transferência precisa ser maior que zero")
 
     if conta_origem_id == conta_destino_id:

@@ -772,6 +772,15 @@ function testarQuitacaoPorValor() {
     && c.D.estado().lancamentos.length === antes,
     JSON.stringify(msgs));
 
+  // Fração de centavo no acervo derruba toda tela que formata dinheiro.
+  c = montar();
+  const antesDaFracao = c.D.estado().lancamentos.length;
+  const msgFracao = recusa(() => pagar(c, 100.5));
+  checar('valor que não é inteiro de centavos é recusado',
+    /maior que zero/.test(msgFracao)
+    && c.D.estado().lancamentos.length === antesDaFracao,
+    msgFracao || 'aceitou');
+
   /* A lista: quem não está coberta continua nela, dizendo quanto falta. */
   const lista = (cen) => cen.D.faturasEmAberto(cen.cartao);
   const resumo = (cen) => JSON.stringify(lista(cen));
@@ -799,7 +808,7 @@ function testarQuitacaoPorValor() {
     descricao: 'livro', data: '2026-03-08', contaId: c.cartao });
   transferirPara(c, 20000);
   checar('o total da lista continua sendo o das compras',
-    lista(c)[0].total === 57000 && lista(c)[0].qtd === 2
+    (lista(c)[0] || {}).total === 57000 && lista(c)[0].qtd === 2
     && lista(c)[0].restante === 37000, resumo(c));
 }
 
@@ -1476,6 +1485,10 @@ function testarMaterializar() {
   checar('a competencia anda igual',
     quitada.D.obterRecorrencia(idFixa).ultimaCompetencia === '2026-12',
     String(quitada.D.obterRecorrencia(idFixa).ultimaCompetencia));
+  // 25000 do tenis + 2500 da fixa; o pagamento e transferencia e nao soma.
+  checar('o gasto continua contando no mes',
+    quitada.D.total('gasto', '2026-12-01', '2026-12-31') === 27500,
+    String(quitada.D.total('gasto', '2026-12-01', '2026-12-31')));
 
   // E o mes seguinte sai UMA vez e no cartao.
   const criadosDepois = quitada.D.materializarRecorrencias('2027-01-20');
@@ -1807,12 +1820,18 @@ function testarEditarFaturaPaga() {
   const [pouco] = sobra.D.registrar({ tipo: 'gasto', valorCentavos: 10000,
     categoria: 'mercado', data: '2026-03-05', contaId: sobra.cartao });
   sobra.D.pagarFatura(sobra.cartao, sobra.cc, '2026-03-17', '2026-03-17', 15000);
+  /* Devolve o motivo, e nao um booleano: qualquer outro erro de validacao
+     passaria por guarda do dinheiro funcionando. */
   const passa = (campos) => {
-    try { sobra.D.editar(pouco, campos); return true; } catch (e) { return false; }
+    try { sobra.D.editar(pouco, campos); return ''; } catch (e) { return e.message; }
   };
-  checar('paga a mais: descricao grava', passa({ descricao: 'feira' }));
-  checar('paga a mais: subir o valor passa', passa({ valorCentavos: 11000 }));
-  checar('paga a mais: baixar e recusado', !passa({ valorCentavos: 9000 }));
+  const naDescricao = passa({ descricao: 'feira' });
+  checar('paga a mais: descricao grava', naDescricao === '', naDescricao);
+  const aoSubir = passa({ valorCentavos: 11000 });
+  checar('paga a mais: subir o valor passa', aoSubir === '', aoSubir);
+  const aoBaixar = passa({ valorCentavos: 9000 });
+  checar('paga a mais: baixar e recusado', desfazer.test(aoBaixar),
+    aoBaixar || 'aceitou');
 }
 
 // ---------------------------------------------------------------------------

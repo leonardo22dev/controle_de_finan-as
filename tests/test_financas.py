@@ -776,6 +776,14 @@ def testar_quitacao_por_valor() -> None:
                all("maior que zero" in m for m in msgs)
                and db.saldo_conta(c[1], c[0]) == saldo_antes, str(msgs))
 
+        # Fracao de centavo no acervo derruba toda tela que formata dinheiro.
+        c = montar()
+        saldo_antes = db.saldo_conta(c[1], c[0])
+        msg = recusa(c, 100.5)
+        checar("valor que não é inteiro de centavos é recusado",
+               "maior que zero" in msg
+               and db.saldo_conta(c[1], c[0]) == saldo_antes, msg or "aceitou")
+
         # A lista: quem nao esta coberta continua nela, dizendo quanto falta.
         def lista(c):
             return [dict(f) for f in db.faturas_em_aberto(c[0], c[2])]
