@@ -954,10 +954,14 @@ function testarFaturaQueMudaComAFolhaAberta() {
   d.a.dom.clicar('pagar-confirmar');
   checar('compra na outra aba: o primeiro toque nao paga',
     pago(d) === 0 && d.a.dom.porId('folha-form').hidden === false, String(pago(d)));
+  /* So a frase: o innerHTML inteiro tambem tem o rotulo do botao, que ja
+     satisfazia a checagem sozinho. */
+  const frase = limpo((d.a.dom.porId('folha-form-corpo').innerHTML
+    .match(/<p class="form-dica">Fatura do [\s\S]*?<\/p>/) || [''])[0]);
   checar('a folha e redesenhada com a cifra nova',
     campoPagar(d.a) === '650,00' && botaoPagar(d.a) === 'Pagar R$ 650,00'
-    && limpo(d.a.dom.porId('folha-form-corpo').innerHTML).includes('R$ 650,00'),
-    `${campoPagar(d.a)} | ${botaoPagar(d.a)}`);
+    && frase.includes('R$ 650,00'),
+    `${campoPagar(d.a)} | ${botaoPagar(d.a)} | ${frase}`);
   checar('e diz por que nao pagou', /mudou/.test(erroDoPagamento(d.a))
     && d.a.dom.porId('pagar-erro').hidden === false, erroDoPagamento(d.a));
   checar('a conta escolhida e o saldo dela continuam',
@@ -2101,7 +2105,7 @@ function testarRecusasNaFolha() {
 }
 
 function testarFaturaPagaNaFolha() {
-  grupo('compra de fatura ja paga: so descricao e categoria');
+  grupo('compra de fatura ja paga: data e conta travadas, valor so sobe');
   const a = carregarApp({ hoje: '2026-03-20' });
   const cc = a.D.criarConta({ nome: 'Nubank', tipo: 'corrente' });
   const ct = a.D.criarConta({ nome: 'Visa', tipo: 'cartao',
