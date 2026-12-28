@@ -1750,6 +1750,69 @@ function testarEditarFaturaPaga() {
     destinoId: manter.cc, data: '2026-03-20' });
   checar('transferencia sem fatura nao trava gasto da conta',
     manter.recusa(naCorrente, { valorCentavos: 200 }) === '');
+
+  /* O que protege e o dinheiro pago, nao o rotulo "coberta": uma compra nova
+     reabre a fatura, e encolher a antiga deixaria o pago maior que o devido. */
+  function reaberta() {
+    const c = coberta();
+    c.gastar('2026-03-06', c.cartao);          // total 20000, pago 10000
+    return c;
+  }
+  // A sequencia da sonda: paga 500, chega 100, tenta tirar da compra de 500.
+  for (const [rotulo, campos] of [
+    ['baixando o valor', () => ({ valorCentavos: 10000 })],
+    ['mudando a data para outro vencimento', () => ({ data: '2026-03-15' })],
+    ['mudando a conta', (c) => ({ contaId: c.cc })],
+  ]) {
+    const c = cenario();
+    const comprar = (valorCentavos, data) => c.D.registrar({ tipo: 'gasto',
+      valorCentavos, categoria: 'mercado', data, contaId: c.cartao })[0];
+    const grande = comprar(50000, '2026-03-05');
+    c.D.pagarFatura(c.cartao, c.cc, '2026-03-17', '2026-03-17');
+    comprar(10000, '2026-03-06');
+    const antesDaSonda = JSON.stringify(c.D.obterLancamento(grande));
+    let motivo = '';
+    try { c.D.editar(grande, campos(c)); } catch (e) { motivo = e.message; }
+    checar(`fatura reaberta: o pago nao passa do devido, ${rotulo}`,
+      desfazer.test(motivo)
+      && JSON.stringify(c.D.obterLancamento(grande)) === antesDaSonda,
+      motivo || 'aceitou');
+  }
+
+  const folga = reaberta();                    // 20000 devidos, 10000 pagos
+  checar('com folga, baixar o valor passa',
+    folga.recusa(folga.id, { valorCentavos: 100 }) === ''
+    && folga.restante() === 100, folga.restante());
+  const justo = reaberta();
+  checar('com folga, tirar a compra passa',
+    justo.recusa(justo.id, { contaId: justo.cc }) === '' && justo.paga(),
+    justo.restante());
+
+  const parcial = cenario();
+  const [meia] = parcial.D.registrar({ tipo: 'gasto', valorCentavos: 10000,
+    categoria: 'mercado', data: '2026-03-05', contaId: parcial.cartao });
+  parcial.D.pagarFatura(parcial.cartao, parcial.cc, '2026-03-17', '2026-03-17', 4000);
+  const tentar = (campos) => {
+    try { parcial.D.editar(meia, campos); return ''; } catch (e) { return e.message; }
+  };
+  checar('paga em parte: baixar abaixo do pago e recusado',
+    desfazer.test(tentar({ valorCentavos: 3999 })));
+  checar('paga em parte: baixar ate o pago passa',
+    tentar({ valorCentavos: 4000 }) === ''
+    && parcial.D.faturaPaga(parcial.cartao, '2026-03-17'));
+
+  /* Pagar a mais e permitido, entao uma fatura pode ja estar com sobra. O que
+     nao diminui o devido continua passando, senao nem a descricao gravaria. */
+  const sobra = cenario();
+  const [pouco] = sobra.D.registrar({ tipo: 'gasto', valorCentavos: 10000,
+    categoria: 'mercado', data: '2026-03-05', contaId: sobra.cartao });
+  sobra.D.pagarFatura(sobra.cartao, sobra.cc, '2026-03-17', '2026-03-17', 15000);
+  const passa = (campos) => {
+    try { sobra.D.editar(pouco, campos); return true; } catch (e) { return false; }
+  };
+  checar('paga a mais: descricao grava', passa({ descricao: 'feira' }));
+  checar('paga a mais: subir o valor passa', passa({ valorCentavos: 11000 }));
+  checar('paga a mais: baixar e recusado', !passa({ valorCentavos: 9000 }));
 }
 
 // ---------------------------------------------------------------------------

@@ -599,19 +599,22 @@
             : null;
         }
 
-        /* Entrar numa fatura coberta, ou subir um valor nela, pode: a fatura
-           reabre sozinha com a diferença. Tirar dinheiro dela, não: a sobra na
-           origem não é modelada, e o destino cobraria de novo o que já saiu.
+        /* Entrar numa fatura, ou subir um valor nela, pode: ela reabre sozinha
+           com a diferença. Encolher o devido abaixo do que já foi pago, não: a
+           sobra não é modelada e o dinheiro sumiria dos registros. O teste não
+           é "está coberta" porque uma compra nova reabre a fatura sem devolver
+           o pagamento. Só conta o que diminui o devido: pagar a mais é
+           permitido, e a sobra que já existe não pode travar a descrição.
            A conta é comparada à parte porque dois cartões podem vencer no mesmo
-           dia, e aí o faturaEm não muda. O `l.faturaEm` é necessário porque
-           transferência comum também tem faturaEm null. */
-        if (l.tipo === 'gasto' && l.faturaEm && faturaPaga(l.contaId, l.faturaEm)) {
-          const baixa = 'valorCentavos' in novos && novos.valorCentavos < l.valorCentavos;
+           dia, e aí o faturaEm não muda. */
+        if (l.tipo === 'gasto' && l.faturaEm) {
           const sai = ('faturaEm' in novos && novos.faturaEm !== l.faturaEm)
             || ('contaId' in novos && String(novos.contaId) !== String(l.contaId));
-          if (baixa || sai) {
-            throw new Error('a fatura já foi paga: apague o pagamento antes de tirar '
-              + 'dinheiro dela');
+          const fica = sai ? 0 : novos.valorCentavos ?? l.valorCentavos;
+          const devido = totalFatura(l.contaId, l.faturaEm) - l.valorCentavos + fica;
+          if (fica < l.valorCentavos && pagoDaFatura(l.contaId, l.faturaEm) > devido) {
+            throw new Error('essa fatura já tem pagamento: apague o pagamento antes '
+              + 'de tirar dinheiro dela');
           }
         }
 
