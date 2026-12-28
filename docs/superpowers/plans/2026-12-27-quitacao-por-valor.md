@@ -28,9 +28,20 @@
 - Subir o cache do service worker (`pwa/sw.js`) e apertar o portão em
   `tests/test_pwa_shell.js`.
 - Python roda no venv do projeto: `.venv/Scripts/python.exe`, não `python`.
-- Linha de base verde antes da Tarefa 1: **2004 checagens** (1610 JS, 394
-  Python) em `3f8b7dd` — mais o que a leva das duas abas tiver somado, se ela
-  vier antes.
+- Linha de base verde antes da Tarefa 1, medida nesta árvore: **2077
+  checagens** (1683 JS, 394 Python) em `86d6881`, com a leva das duas abas já
+  mesclada.
+- **Todo mutador de `pwa/dados.js` fica DENTRO de `comDadosFrescos`**, e nenhum
+  passa a chamar `salvar()` direto. A leva das duas abas acabou de embrulhar os
+  dezesseis mutadores numa transação que relê o armazenamento antes de gravar; a
+  Tarefa 1 reabre `pagarFatura` e a Tarefa 3 reabre `editar` e
+  `materializarUma`. O teste é `grep -n "salvar()" pwa/dados.js` continuar dando
+  **exatamente dois** resultados: a definição e a chamada dentro do embrulho.
+  Um `salvar()` solto reintroduz a sobrescrita entre abas que a leva anterior
+  consertou.
+- **`pagoDaFatura` e `restanteDaFatura` são consultas e NÃO entram em
+  `comDadosFrescos`.** Embrulhar uma leitura faria uma leitura gravar, e a
+  gravação ecoaria para a outra aba a cada desenho de tela.
 
 ## Review Focus
 
@@ -55,9 +66,12 @@
 ### Task 1: Cobertura e restante, nas duas metades
 
 **Files:**
-- Modify: `pwa/dados.js` — `faturaPaga` (`:781`), e o `pagarFatura` (`:810`)
+- Modify: `pwa/dados.js` — `faturaPaga` (`:876-881`) e `pagarFatura` (`:901`,
+  já embrulhado em `comDadosFrescos`; a guarda de pagamento duplo está em
+  `:909`). `totalFatura` (`:860`) e `itensFatura` (`:866`) ficam como estão e
+  são o que a soma nova reusa.
 - Modify: `app/db.py` — `fatura_paga` (`:594`)
-- Modify: `app/lancamentos.py` — `pagar_fatura` (`:133-160`)
+- Modify: `app/lancamentos.py` — `pagar_fatura` (`:127`)
 - Test: `tests/test_pwa_dados.js` (grupo novo `testarQuitacaoPorValor`),
   `tests/test_financas.py` (função nova `testar_quitacao_por_valor`,
   registrada antes de `testar_recorrencias()`)
@@ -76,12 +90,13 @@
     `db.fatura_paga(...) -> bool` (mesma assinatura);
     `lancamentos.pagar_fatura(usuario_id, cartao_id, conta_origem_id,
     fatura_em, ocorrido_em, valor_centavos=None)`.
-  - Os três exportados do PWA entram no objeto de retorno de `criarDados`
-    (`pwa/dados.js:926-944`), junto de `faturaPaga`.
+  - Os três exportados do PWA entram no objeto de retorno de `criarDados`, na
+    linha do comentário `// cartão` (`pwa/dados.js:1043`), junto de
+    `faturaPaga`.
 
 - [ ] **Step 1: Write the failing tests, both sides, the same cases**
 
-Oito casos, com os mesmos nomes e os mesmos números nas duas suítes. Cartão com
+Dez casos, com os mesmos nomes e os mesmos números nas duas suítes. Cartão com
 fechamento dia 10 e vencimento dia 17; uma compra de R$ 500,00 na fatura.
 
 - `fatura paga pela metade não está paga` — paga 25000 de 50000:
@@ -159,12 +174,13 @@ git commit -m "fix: fatura so esta paga quando a soma dos pagamentos cobre o tot
 ### Task 2: A lista de faturas mostra quanto falta
 
 **Files:**
-- Modify: `pwa/dados.js` — `faturasEmAberto` (`:788-805`)
-- Modify: `app/db.py` — `faturas_em_aberto` (`:608`)
-- Modify: `pwa/app.js` — os dois lugares que leem a lista (`:236` e `:705`)
+- Modify: `pwa/dados.js` — `faturasEmAberto` (`:882-899`; o `filter` que
+  descarta fatura paga está em `:894`)
+- Modify: `app/db.py` — `faturas_em_aberto` (`:608-624`)
+- Modify: `pwa/app.js` — os dois lugares que leem a lista (`:236` e `:711`)
 - Modify: `app/brain.py:324` — o texto do bot
 - Test: `tests/test_pwa_dados.js` e `tests/test_financas.py` (mesmos grupos da
-  Tarefa 1)
+  Tarefa 1), e `tests/test_pwa_fluxo.js` para o texto do cartão
 
 **Interfaces:**
 - Consumes: `restanteDaFatura` / `db.restante_da_fatura` da Tarefa 1.
@@ -185,6 +201,11 @@ Quatro casos, espelhados:
 - `o total da lista continua sendo o das compras` — numa fatura parcialmente
   paga, `total` é a soma das compras e `restante` é o que falta, e os dois são
   diferentes.
+- `o cartão de fatura parcialmente paga diz quanto falta` — em
+  `tests/test_pwa_fluxo.js`, sobre o HTML desenhado. O passo 4 muda string de
+  interface, e string de interface sem teste é exatamente o defeito que a
+  revisão do ramo anterior achou (um botão prometendo um total que ele não
+  controlava).
 
 - [ ] **Step 2: Run both suites to verify they fail**
 
@@ -226,11 +247,16 @@ git commit -m "feat: a fatura parcialmente paga continua na lista, com o restant
 ### Task 3: Duas guardas saem, uma encolhe
 
 **Files:**
-- Modify: `pwa/dados.js` — a guarda de `editar` em `:481-486` (encolhe), a de
-  `:523-527` (sai), a degradação de `materializarUma` em `:628-640` (sai)
-- Test: `tests/test_pwa_fluxo.js:1923` e `:1953` (os testes que fixam as
-  recusas), `tests/test_pwa_dados.js` (grupos `testarEditarFaturaPaga` e
-  `testarMaterializar`)
+- Modify: `pwa/dados.js` — a guarda de `editar` em `:566-571` (encolhe), a de
+  `:608-612` (sai), e a degradação de `materializarUma`, que são três pedaços:
+  o comentário `:718-726`, o ajudante `emFaturaPaga` `:727-729` e o uso dele em
+  `:754` — saem os três, e o `contaId` do lançamento volta a ser `contaId` seco.
+- Test: `tests/test_pwa_fluxo.js` — os testes vão por **título**, não por linha,
+  porque a linha anda: `mover para fatura paga mostra o motivo` (`:1922`),
+  `fatura paga: valor, data e conta travados` (`:1950`), `a folha diz que a
+  fatura ja foi paga` (`:1953`) e `fatura paga: descricao e categoria gravam`
+  (`:1958`, **este não se mexe**). Também `tests/test_pwa_dados.js` (grupos
+  `testarMaterializar` em `:959` e `testarEditarFaturaPaga` em `:1556`)
 
 **Interfaces:**
 - Consumes: `faturaPaga` e `restanteDaFatura` da Tarefa 1.
@@ -267,8 +293,9 @@ decisão, e é aqui que eles são reescritos.
 
 - [ ] **Step 3: Narrow the first guard and delete the other two**
 
-A guarda de `:481` deixa de olhar "mexeu na fatura" e passa a olhar uma coisa
-só: a mudança **tira dinheiro** de uma fatura coberta? São três jeitos de tirar,
+A guarda de `:566-571` deixa de olhar "mexeu na fatura" (hoje o predicado
+`mexeNaFatura`, montado em `:561`, que a guarda de parcelas em `:563` também
+usa e que **continua precisando dele**) e passa a olhar uma coisa só: a mudança **tira dinheiro** de uma fatura coberta? São três jeitos de tirar,
 e os três contam — baixar o `valorCentavos`, mudar a data para outro vencimento,
 e **mudar a conta** (para outro cartão, ou para uma conta corrente, onde a
 compra deixa de ter fatura). Esquecer o terceiro é fácil, porque hoje a guarda
@@ -279,8 +306,22 @@ quitação"`, que era verdade e acabou de ser feito.
 
 - [ ] **Step 4: Rewrite the tests that pinned the removed refusals**
 
-Os de `tests/test_pwa_fluxo.js:1923` e `:1953` viram testes de "agora reabre",
-sem deixar nenhum teste órfão afirmando a recusa antiga.
+São dois movimentos diferentes, e confundi-los é o jeito de apagar uma recusa
+que a Decisão 4 manda **manter**:
+
+- `mover para fatura paga mostra o motivo` **inverte**: vira "agora reabre",
+  porque era a guarda de `:608-612`, que sai inteira.
+- `fatura paga: valor, data e conta travados` **racha**: a direção "aumentar o
+  valor" vira "agora reabre"; baixar o valor, mudar a data para outro
+  vencimento e mudar a conta **continuam recusados**, e cada uma ganha a sua
+  checagem. O título velho mente depois da mudança — renomeie.
+- `a folha diz que a fatura ja foi paga` acompanha a checagem acima a que ele
+  pertence.
+- `fatura paga: descricao e categoria gravam` **não se mexe**: continua
+  verdadeiro, e continuar passando é a prova de que a guarda encolheu em vez de
+  sumir.
+
+Nenhum teste órfão pode sobrar afirmando a recusa antiga.
 
 - [ ] **Step 5: Run the whole battery**
 
@@ -305,8 +346,8 @@ git commit -m "refactor(pwa): tira os contornos que existiam porque faturaPaga i
 ### Task 4: O campo de valor no formulário do PWA
 
 **Files:**
-- Modify: `pwa/app.js` — a folha de pagamento (`:1595-1613`) e
-  `confirmarPagamento` (`:1616-1629`)
+- Modify: `pwa/app.js` — `formPagarFatura` (`:1590`) e `confirmarPagamento`
+  (`:1627`)
 - Modify: `pwa/sw.js` — subir o cache
 - Modify: `tests/test_pwa_shell.js` — apertar o portão do cache
 - Modify: `README.md:92` — a contagem de checagens
@@ -332,7 +373,15 @@ Cinco casos, no estilo dos testes de folha que já existem:
 Run: `node tests/test_pwa_fluxo.js`
 Expected: FALHA nos cinco — não há campo de valor hoje.
 
-- [ ] **Step 3: Add the field, and stop the button promising a total it no longer controls**
+- [ ] **Step 3: Add the field**
+
+Campo de valor na folha, preenchido com o restante, no mesmo padrão de entrada
+de dinheiro que o resto do app já usa (centavos inteiros, nada de float).
+`confirmarPagamento` passa o valor para `D.pagarFatura` e mostra o erro em
+`#pagar-erro` como já faz. **Todo valor interpolado em atributo passa por
+`escaparAtributo`** — é regra da casa, com guarda em `tests/test_pwa_shell.js`.
+
+- [ ] **Step 4: Stop the button promising a total it no longer controls**
 
 A revisão do ramo das duas abas achou isto aqui, e mandou para cá porque é esta
 tarefa que reabre as duas funções: `formPagarFatura` desenha "Pagar R$ X" a
@@ -344,14 +393,6 @@ forma, mas não some sozinho: o campo também vem preenchido com um restante da
 hora do desenho. Use a mesma forma que o ramo das duas abas estabeleceu
 (`data-inicial` / `data-total` no botão) e, quando o total mudou, **redesenhe a
 folha com a cifra nova em vez de pagar**.
-
-- [ ] **Step 4: Add the field**
-
-Campo de valor na folha, preenchido com o restante, no mesmo padrão de entrada
-de dinheiro que o resto do app já usa (centavos inteiros, nada de float).
-`confirmarPagamento` passa o valor para `D.pagarFatura` e mostra o erro em
-`#pagar-erro` como já faz. **Todo valor interpolado em atributo passa por
-`escaparAtributo`** — é regra da casa, com guarda em `tests/test_pwa_shell.js`.
 
 - [ ] **Step 5: Bump the cache and tighten the gate**
 
