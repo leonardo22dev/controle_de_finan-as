@@ -109,12 +109,23 @@ para o app aceitar.
    - `pwa/dados.js:628` (conta fixa "sai sem conta") **sai**: o mês volta a
      cair no cartão certo e a fatura reabre.
    - `pwa/dados.js:481` **encolhe** para uma regra só: não deixa **tirar
-     dinheiro** de uma fatura já coberta — mover uma compra para fora dela, ou
-     baixar o valor dela. Aumentar o valor passa a poder (a fatura reabre com a
-     diferença). O motivo de manter esse pedaço é o anti-objetivo 3: tirar uma
-     compra de uma fatura coberta deixa sobra na origem, que não é modelada
-     (decisão 6), e faz o destino pedir dinheiro que já saiu. A mensagem manda
-     desfazer o pagamento primeiro.
+     dinheiro** de uma fatura que já tem pagamento. Aumentar o valor passa a
+     poder (a fatura reabre com a diferença). O motivo de manter esse pedaço é
+     o anti-objetivo 3: tirar uma compra deixa sobra na origem, que não é
+     modelada (decisão 6), e faz o destino pedir dinheiro que já saiu. A
+     mensagem manda desfazer o pagamento primeiro.
+
+     **Emenda de 28/12/2026, durante a execução.** Este parágrafo dizia
+     "de uma fatura já **coberta**", e esse teste tem buraco: uma compra nova
+     reabre a fatura sem devolver o pagamento, então, com a fatura reaberta, dava
+     para baixar a compra antiga abaixo do que já tinha sido pago. Reproduzido
+     por sonda: compra de R$ 500, paga R$ 500, chega compra de R$ 100, baixar a
+     de R$ 500 para R$ 100 era aceito e deixava total R$ 200 com R$ 500 pagos —
+     R$ 300 que saíram da conta sem nada dever. O teste correto não é "está
+     coberta" e sim **"o pago passaria do devido depois da mudança"**, e só
+     conta mudança que **diminui** o devido (senão pagar a mais travaria até a
+     descrição). Vale nas duas metades. Quem for simplificar esta guarda:
+     voltar para a versão por cobertura reabre o buraco.
 
 5. **O acervo existente não é migrado.** Uma fatura hoje marcada como paga com
    valor insuficiente passa a constar em aberto com o restante. Isso é a

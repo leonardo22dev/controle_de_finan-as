@@ -413,6 +413,13 @@ com valor insuficiente passa a aparecer em aberto com o restante** — é mudan�
 visível em dado que já existe, e quem atualiza precisa saber que não perdeu
 nada: o cálculo é que ficou honesto.
 
+Mais uma linha do README ficou falsa e vem da revisão da Tarefa 3:
+**`README.md:517`** diz que "numa parcela, ou numa compra de fatura já paga, só
+dá para mudar descrição e categoria". Na parcela continua verdade; na compra de
+fatura paga não, porque **aumentar o valor passa a poder** — o que é recusado é
+tirar dinheiro de uma fatura que já tem pagamento. Corrija a segunda metade da
+frase sem mexer na primeira.
+
 - [ ] **Step 7: Commit**
 
 ```bash
