@@ -366,7 +366,12 @@ Cinco casos, no estilo dos testes de folha que já existem:
 - `pagar sem mexer no campo quita a fatura`.
 - `pagar menos que o restante deixa a fatura em aberto com a diferença`.
 - `valor zero é recusado com mensagem` — e a folha não fecha.
-- `o botão diz quanto vai sair` — o texto acompanha o campo.
+- `o botão diz quanto vai sair` — o texto acompanha o campo. **Numa fatura
+  parcialmente paga isso quer dizer o restante, não o total.** Desde a Tarefa 1
+  `pagarFatura` sem valor paga o restante, mas a folha continua desenhando
+  "Pagar R$ {total}": com R$ 200 já pagos de R$ 500, a pessoa toca em "Pagar
+  R$ 500,00" e saem R$ 300,00. O campo preenchido com o restante e o botão
+  seguindo o campo é o que fecha isso — a checagem tem de prender os dois.
 
 - [ ] **Step 2: Run the suite to verify they fail**
 
