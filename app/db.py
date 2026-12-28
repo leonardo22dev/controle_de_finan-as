@@ -623,19 +623,26 @@ def fatura_paga(usuario_id: int, conta_id: int, fatura_em: str) -> bool:
 
 
 def faturas_em_aberto(usuario_id: int, conta_id: int) -> list[sqlite3.Row]:
-    """Faturas do cartão sem pagamento, da mais antiga para a mais nova."""
+    """Faturas do cartão ainda não cobertas, da mais antiga para a mais nova.
+
+    `total` é a soma das compras; `restante`, o que falta pagar.
+    """
     with conectar() as conn:
+        # O COALESCE importa: sem pagamento nenhum a soma é NULL, o restante
+        # viraria NULL e justamente a fatura intocada sumiria da lista.
         return conn.execute(
-            """SELECT fatura_em, SUM(valor_centavos) AS total, COUNT(*) AS qtd
-               FROM lancamentos
+            """SELECT fatura_em, SUM(valor_centavos) AS total, COUNT(*) AS qtd,
+                      SUM(valor_centavos) - COALESCE((
+                          SELECT SUM(valor_centavos) FROM lancamentos
+                          WHERE usuario_id = ? AND conta_destino_id = ?
+                            AND tipo = 'transferencia'
+                            AND fatura_em = compras.fatura_em
+                      ), 0) AS restante
+               FROM lancamentos AS compras
                WHERE usuario_id = ? AND conta_id = ? AND tipo = 'gasto'
                  AND fatura_em IS NOT NULL
-                 AND fatura_em NOT IN (
-                     SELECT fatura_em FROM lancamentos
-                     WHERE usuario_id = ? AND conta_destino_id = ?
-                       AND tipo = 'transferencia' AND fatura_em IS NOT NULL
-                 )
                GROUP BY fatura_em
+               HAVING restante > 0
                ORDER BY fatura_em""",
             (usuario_id, conta_id, usuario_id, conta_id),
         ).fetchall()

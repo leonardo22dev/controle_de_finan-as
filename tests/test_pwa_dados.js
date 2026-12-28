@@ -771,6 +771,36 @@ function testarQuitacaoPorValor() {
     msgs.every((m) => /maior que zero/.test(m))
     && c.D.estado().lancamentos.length === antes,
     JSON.stringify(msgs));
+
+  /* A lista: quem não está coberta continua nela, dizendo quanto falta. */
+  const lista = (cen) => cen.D.faturasEmAberto(cen.cartao);
+  const resumo = (cen) => JSON.stringify(lista(cen));
+
+  c = montar();
+  transferirPara(c, 25000);
+  checar('fatura paga pela metade continua na lista',
+    lista(c).length === 1 && lista(c)[0].faturaEm === VENC
+    && lista(c)[0].restante === 25000, resumo(c));
+
+  c = montar();
+  transferirPara(c, 50000);
+  checar('fatura coberta sai da lista', lista(c).length === 0, resumo(c));
+
+  c = montar();
+  pagar(c);
+  c.D.registrar({ tipo: 'gasto', valorCentavos: 7000, categoria: 'compras',
+    descricao: 'livro', data: '2026-03-08', contaId: c.cartao });
+  checar('compra lançada depois do pagamento reabre a fatura',
+    lista(c).length === 1 && lista(c)[0].faturaEm === VENC
+    && lista(c)[0].restante === 7000, resumo(c));
+
+  c = montar();
+  c.D.registrar({ tipo: 'gasto', valorCentavos: 7000, categoria: 'compras',
+    descricao: 'livro', data: '2026-03-08', contaId: c.cartao });
+  transferirPara(c, 20000);
+  checar('o total da lista continua sendo o das compras',
+    lista(c)[0].total === 57000 && lista(c)[0].qtd === 2
+    && lista(c)[0].restante === 37000, resumo(c));
 }
 
 function testarApagar() {

@@ -776,6 +776,54 @@ def testar_quitacao_por_valor() -> None:
                all("maior que zero" in m for m in msgs)
                and db.saldo_conta(c[1], c[0]) == saldo_antes, str(msgs))
 
+        # A lista: quem nao esta coberta continua nela, dizendo quanto falta.
+        def lista(c):
+            return [dict(f) for f in db.faturas_em_aberto(c[0], c[2])]
+
+        def comprar(c, valor, dia):
+            lancamentos.registrar(c[0], "gasto", valor, "compras", "livro",
+                                  date(2026, 3, dia), conta_id=c[2])
+
+        def resposta_do_bot(c):
+            return brain.processar(c[0], "como esta minha fatura?",
+                                   date(2026, 3, 12))
+
+        c = montar()
+        transferir_para(c, 25000)
+        abertas = lista(c)
+        checar("fatura paga pela metade continua na lista",
+               len(abertas) == 1 and abertas[0]["fatura_em"] == venc
+               and abertas[0].get("restante") == 25000, str(abertas))
+
+        c = montar()
+        transferir_para(c, 50000)
+        checar("fatura coberta sai da lista", lista(c) == [], str(lista(c)))
+
+        c = montar()
+        pagar(c)
+        comprar(c, 7000, 8)
+        abertas = lista(c)
+        checar("compra lançada depois do pagamento reabre a fatura",
+               len(abertas) == 1 and abertas[0]["fatura_em"] == venc
+               and abertas[0].get("restante") == 7000, str(abertas))
+
+        c = montar()
+        comprar(c, 7000, 8)
+        transferir_para(c, 20000)
+        abertas = lista(c)
+        checar("o total da lista continua sendo o das compras",
+               [(f["total"], f["qtd"]) for f in abertas] == [(57000, 2)]
+               and [f.get("restante") for f in abertas] == [37000], str(abertas))
+
+        c = montar()
+        r = resposta_do_bot(c)
+        checar("o bot não diz quanto falta em fatura sem pagamento",
+               "R$ 500,00" in r and "faltam" not in r, r)
+        transferir_para(c, 20000)
+        r = resposta_do_bot(c)
+        checar("o bot diz quanto falta na fatura parcialmente paga",
+               "R$ 500,00" in r and "faltam R$ 300,00" in r, r)
+
 
 def testar_recorrencias() -> None:
     print(NL + "[contas fixas]")

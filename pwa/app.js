@@ -227,6 +227,11 @@ function renderContas() {
   $('#contas-conteudo').innerHTML = html;
 }
 
+/* Só com pagamento parcial: "faltam R$ 500 de R$ 500" é ruído. */
+function faltaPagar(f) {
+  return f.restante < f.total ? ` · faltam ${brl(f.restante)}` : '';
+}
+
 function renderFaturas() {
   const alvo = $('#card-faturas');
   const cartoes = D.contas().filter((c) => c.tipo === 'cartao');
@@ -249,7 +254,7 @@ function renderFaturas() {
         <span>
           <span class="fatura-cartao">${escapar(l.conta.nome)}</span><br>
           <span class="fatura-venc">vence ${dataExtenso(l.faturaEm)} ·
-            ${l.qtd} compra${l.qtd === 1 ? '' : 's'}</span>
+            ${l.qtd} compra${l.qtd === 1 ? '' : 's'}${faltaPagar(l)}</span>
         </span>
         <span class="fatura-valor">${brl(l.total)}</span>
         <button class="btn-pagar" data-cartao="${escaparAtributo(l.conta.id)}"
@@ -716,7 +721,7 @@ function verFaturas() {
     html += `<span class="sub">${selo('cartao', `<strong>${escapar(c.nome)}</strong>`)}</span>`;
     for (const f of abertas) {
       html += `<span class="sub">vence ${dataExtenso(f.faturaEm)}: `
-        + `${brl(f.total)} · ${f.qtd} compra${f.qtd === 1 ? '' : 's'}</span>`;
+        + `${brl(f.total)} · ${f.qtd} compra${f.qtd === 1 ? '' : 's'}${faltaPagar(f)}</span>`;
     }
   }
   return html;

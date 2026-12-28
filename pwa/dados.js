@@ -905,9 +905,13 @@
         at.qtd += 1;
         mapa.set(l.faturaEm, at);
       }
+      /* `total` segue sendo o das compras; o que falta vai num campo à parte,
+         para quem já lê `total` não mudar de sentido calado. */
       return [...mapa.entries()]
-        .filter(([faturaEm]) => !faturaPaga(contaId, faturaEm))
-        .map(([faturaEm, v]) => ({ faturaEm, ...v }))
+        .map(([faturaEm, v]) => ({
+          faturaEm, ...v, restante: restanteDaFatura(contaId, faturaEm),
+        }))
+        .filter((f) => f.restante > 0)
         .sort((a, b) => a.faturaEm.localeCompare(b.faturaEm));
     }
 

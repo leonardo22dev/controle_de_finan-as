@@ -826,6 +826,39 @@ function testarPagarCom() {
     linha() && linha().textContent);
 }
 
+function testarFaturaParcialNaTela() {
+  grupo('fatura parcialmente paga: a tela diz quanto falta');
+  const a = carregarApp({ hoje: '2026-03-12' });
+  const cc = a.D.criarConta({ nome: 'Itau', tipo: 'corrente',
+    saldoInicialCentavos: 100000 });
+  const visa = a.D.criarConta({ nome: 'Visa', tipo: 'cartao',
+    diaFechamento: 10, diaVencimento: 17 });
+  a.D.registrar({ tipo: 'gasto', valorCentavos: 50000, categoria: 'compras',
+    descricao: 'geladeira', data: '2026-03-05', contaId: visa });
+  const cartaoNaTela = () => {
+    a.renderizar();
+    return limpo(a.dom.porId('faturas-conteudo').innerHTML);
+  };
+
+  // Sem pagamento, "faltam R$ 500 de R$ 500" seria ruído.
+  const antes = cartaoNaTela();
+  const respostaAntes = limpo(a.verFaturas());
+  checar('o cartão de fatura sem pagamento mostra só o total',
+    antes.includes('R$ 500,00') && !antes.includes('faltam')
+    && respostaAntes.includes('R$ 500,00') && !respostaAntes.includes('faltam'),
+    `${antes} | ${respostaAntes}`);
+
+  a.D.pagarFatura(visa, cc, '2026-03-17', '2026-03-12', 20000);
+
+  const depois = cartaoNaTela();
+  checar('o cartão de fatura parcialmente paga diz quanto falta',
+    depois.includes('R$ 500,00') && depois.includes('faltam R$ 300,00'), depois);
+  const resposta = limpo(a.verFaturas());
+  checar('a pergunta pela fatura também diz quanto falta',
+    resposta.includes('R$ 500,00') && resposta.includes('faltam R$ 300,00'),
+    resposta);
+}
+
 /* Cartao cujo id tem aspas, como um backup editado a mao traz. O saneamento
    nao mexe em id que serve, entao o atributo do botao Pagar e o unico lugar
    onde ele pode ser cortado — e cortado o botao paga OUTRO cartao, ou nenhum.
@@ -3044,6 +3077,7 @@ async function main() {
   testarNaoRegrediu();
   testarDirecaoConfianca();
   testarPagarCom();
+  testarFaturaParcialNaTela();
   testarPagarFaturaDeIdTorto();
   testarChipDeContaComAspas();
   testarArquivarContaComAspas();
