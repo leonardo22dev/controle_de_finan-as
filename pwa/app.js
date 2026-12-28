@@ -50,6 +50,8 @@ function brl(centavos) {
 }
 
 const paraCentavos = (v) => Math.round(v * 100);
+// O caminho de volta: centavos como se digitam num campo de valor, sem "R$".
+const emCampo = (centavos) => (centavos / 100).toFixed(2).replace('.', ',');
 
 function iso(d) {
   const p = (n) => String(n).padStart(2, '0');
@@ -1592,9 +1594,18 @@ function saldoDaOrigem(id) {
   return c ? `${c.nome} · saldo de ${brl(D.saldoConta(c.id))}` : '';
 }
 
+/* O botão diz o que o campo diz; sem valor que preste, não promete cifra. */
+const rotuloDePagar = (centavos) => (centavos > 0 ? `Pagar ${brl(centavos)}` : 'Pagar');
+
 function formPagarFatura(cartaoId, faturaEm) {
   const cartao = D.obterConta(cartaoId);
   const totalDaFatura = D.totalFatura(cartaoId, faturaEm);
+  const restante = D.restanteDaFatura(cartaoId, faturaEm);
+  /* Com pagamento parcial, o número em destaque é o que falta — o mesmo do
+     campo e do botão. O total vai junto, dito como total. */
+  const cifra = restante < totalDaFatura
+    ? `faltam <strong>${brl(restante)}</strong> de ${brl(totalDaFatura)}`
+    : `<strong>${brl(totalDaFatura)}</strong>`;
   const origens = D.contas().filter((c) => c.tipo !== 'cartao');
 
   if (!origens.length) {
@@ -1614,32 +1625,71 @@ function formPagarFatura(cartaoId, faturaEm) {
 
   return `
     <p class="form-dica">Fatura do <strong>${escapar(cartao.nome)}</strong> que vence
-      ${dataExtenso(faturaEm)}: <strong>${brl(totalDaFatura)}</strong>.</p>
+      ${dataExtenso(faturaEm)}: ${cifra}.</p>
     <label class="campo">
       <span>Pagar com</span>
       <select id="pagar-origem">${opcoes}</select>
     </label>
     <p class="form-dica" id="pagar-saldo" aria-live="polite">${escapar(saldoDaOrigem(origens[0].id))}</p>
+    <label class="campo">
+      <span>Valor</span>
+      <input id="pagar-valor" type="text" inputmode="decimal"
+             data-inicial="${escaparAtributo(emCampo(restante))}"
+             value="${escaparAtributo(emCampo(restante))}">
+    </label>
     <p class="form-dica">Pagar a fatura não é uma despesa nova — as compras já
       foram contadas nas categorias delas. Isso só move o dinheiro.</p>
     <div class="form-erro" id="pagar-erro" hidden></div>
     <button class="btn-principal" id="pagar-confirmar"
             data-cartao="${escaparAtributo(cartaoId)}"
             data-fatura="${escaparAtributo(faturaEm)}">
-      Pagar ${brl(totalDaFatura)}</button>`;
+      ${rotuloDePagar(restante)}</button>`;
+}
+
+/* A cifra mudou com a folha aberta: desenha de novo, sem perder o que a
+   pessoa já tinha escolhido. Sem repor a conta, o segundo toque tiraria o
+   dinheiro da primeira da lista. */
+function redesenharPagamento(cartaoId, faturaEm) {
+  const origem = $('#pagar-origem').value;
+  const campo = $('#pagar-valor');
+  const digitado = campo.value !== campo.dataset.inicial ? campo.value : null;
+
+  abrirForm('Pagar fatura', formPagarFatura(cartaoId, faturaEm));
+  $('#pagar-origem').value = origem;
+  $('#pagar-saldo').textContent = saldoDaOrigem(origem);
+  if (digitado !== null) {
+    $('#pagar-valor').value = digitado;
+    $('#pagar-confirmar').textContent = rotuloDePagar(lerCentavos(digitado));
+  }
+  $('#pagar-erro').textContent = 'O que falta pagar mudou enquanto a folha '
+    + 'estava aberta. Confira o valor e toque em Pagar de novo.';
+  $('#pagar-erro').hidden = false;
 }
 
 function confirmarPagamento(cartaoId, faturaEm) {
   const erro = $('#pagar-erro');
+  const falhar = (mensagem) => { erro.textContent = mensagem; erro.hidden = false; };
+
+  /* Relê antes de comparar: a aba congelada não recebe o `storage`. Zerado não
+     redesenha — o pagarFatura recusa e diz por quê. */
+  D.recarregar();
+  const restante = D.restanteDaFatura(cartaoId, faturaEm);
+  if (restante > 0 && emCampo(restante) !== $('#pagar-valor').dataset.inicial) {
+    redesenharPagamento(cartaoId, faturaEm);
+    return;
+  }
+  // Nunca deixar passar sem valor: o pagarFatura leria como "pague o restante".
+  const centavos = lerCentavos($('#pagar-valor').value);
+  if (!(centavos > 0)) return falhar('Informe um valor maior que zero.');
+
   try {
     /* `idDaConta` e não `Number`: o <select> só devolve texto, e a conta guarda
        o id como ele está no acervo. Com `Number`, id que não é número vira NaN
        e a fatura não fecha; e um id cortado como `3` pagaria pela conta errada. */
-    D.pagarFatura(cartaoId, idDaConta($('#pagar-origem').value), faturaEm, isoHoje());
+    D.pagarFatura(cartaoId, idDaConta($('#pagar-origem').value), faturaEm,
+      isoHoje(), centavos);
   } catch (e) {
-    erro.textContent = e.message;
-    erro.hidden = false;
-    return;
+    return falhar(e.message);
   }
   fecharForm();
   renderizar();
@@ -1718,8 +1768,7 @@ function confirmarTransferencia() {
    data ou a conta de sempre recalcularia a fatura com o fechamento de hoje. */
 function camposDaFolha(l) {
   return {
-    valor: Number.isInteger(l.valorCentavos)
-      ? (l.valorCentavos / 100).toFixed(2).replace('.', ',') : '',
+    valor: Number.isInteger(l.valorCentavos) ? emCampo(l.valorCentavos) : '',
     categoria: String(l.categoria ?? 'outros'),
     descricao: String(l.descricao ?? ''),
     data: /^\d{4}-\d{2}-\d{2}$/.test(l.data) ? l.data : '',
@@ -2062,6 +2111,12 @@ document.addEventListener('DOMContentLoaded', () => {
         abrirForm('Contas e cartões', formConta());
         renderizar();
       }
+    }
+  });
+
+  $('#folha-form').addEventListener('input', (e) => {
+    if (e.target.id === 'pagar-valor') {
+      $('#pagar-confirmar').textContent = rotuloDePagar(lerCentavos(e.target.value));
     }
   });
 
